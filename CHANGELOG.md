@@ -6,6 +6,12 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [v4.5-r2] - Unreleased
 
+### Changed
+
+- Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
+  repository: many sites install straight from GitHub. The package for the Moodle plugins
+  directory stays English-only and is built apart.
+
 ### Hardening after the second audit (version 2024100704)
 
 #### Changed
