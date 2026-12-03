@@ -1,0 +1,68 @@
+# CAMP listing (camp-registry.org): the plugin's page on the registry. Copy to
+# `.camp/listing.yml` in the plugin repo, on every release branch. The registry reads it, and the
+# screenshots it names, from git at each `v*` tag, so `docs/` paths work although `docs/` never
+# ships. Schema: https://camp-registry.org/schema/listing.schema.json
+# (validate with `mdl camp lint <repo>`, which runs the registry's own validator).
+#
+# Say the same things as the README and the plugins directory description: every table, what it
+# keeps and for how long, every capability, setting and dependency, any external service.
+name: Awareness
+summary: Policy, compliance and onboarding notices shown in a modal, with audience rules, acknowledgements and reports.
+description: |
+  Awareness shows policy, compliance, communication and onboarding notices to users in a modal
+  dialogue, at three levels of insistence: informational, blocking, and must-acknowledge. Every
+  level offers a named exit; at the two insistent levels a refusal is recorded and the notice
+  comes back. A notice can belong to the site or to one course.
+
+  **What it does**
+
+  - Audience rules by cohort, role (optionally scoped to a course or category), course category,
+    course, course format, theme, competency rules and, in a course, its groups, with an audience
+    estimate in the editor.
+  - Scheduling by start and expiry date, perpetual notices, recurring re-display and an optional
+    required course completion.
+  - URL path matching, a background image, modal size, ten layouts and entrance animations.
+  - Reports of acknowledgements and dismissals with exports, five Report Builder data sources and
+    click tracking of the links inside a notice.
+
+  **Requirements.** Moodle 5.3 and PHP 8.3 or later (this branch; each Moodle version has its own
+  branch). No dependency on another plugin and no external service.
+
+  **Capabilities.** `local/awareness:manage`, `local/awareness:viewreports`,
+  `local/awareness:managecourse` and `local/awareness:viewreportscourse` (the last two have no
+  default archetype).
+
+  **Settings** (all under `local_awareness/`): Enabled, Allow notice update, Allow notice deletion,
+  Clean up deleted notice data, Keep link-click history for, and Interactive audience estimate
+  limit. Two scheduled tasks purge spent estimate jobs and old link-click history; an adhoc task
+  runs a background audience estimate.
+
+  **Data stored.** Seven tables: `local_awareness` (notices, with the id of the user who last
+  edited each), `local_awareness_slides` (carousel slides), `local_awareness_hlinks` (links found in
+  notices, no personal data), `local_awareness_hlinks_his` (one row per link click: user, link,
+  time; kept for as long as the setting says, for ever by default), `local_awareness_lastview`
+  (per user and notice, the last time it was shown and what the user did),
+  `local_awareness_ack` (one row per acknowledgement or dismissal, with copies of the user's
+  username, name and ID number as they were at the time) and `local_awareness_audience_jobs`
+  (estimate jobs, deleted after a day). All of it is covered by the Privacy API, for export and
+  for deletion.
+# Disclosure labels: fully-free | freemium | paid-service | external-account |
+# donation-supported | commercial-support-available | requires-core-patch.
+# `external-account` when the plugin only works with an account at another service.
+labels:
+  - fully-free
+links:
+  docs: https://github.com/uaiblaine/moodle-local_awareness#readme
+  issues: https://github.com/uaiblaine/moodle-local_awareness/issues
+  changelog: https://github.com/uaiblaine/moodle-local_awareness/blob/main/CHANGELOG.md
+# 1-10 raster images, the lead first, each 1440 px or less on the longest side (the registry
+# shrinks anything larger), unique file stems, captions in sentence case of at most 120
+# characters. `mdl shots <repo>` takes them on m503 and rewrites this block from
+# docs/screenshots/shots.json.
+screenshots:
+  - path: docs/screenshots/camp/01-notice-list.png
+    caption: "The notice list of a course: status, insistence, schedule and audience of each notice, with its actions"
+  - path: docs/screenshots/camp/02-notice-preview.png
+    caption: "The preview of a must-acknowledge notice, as a reader sees it before they can accept or decline"
+  - path: docs/screenshots/camp/03-acknowledgements.png
+    caption: "The acknowledgement report of a notice: who accepted it and when, with downloadable exports"
