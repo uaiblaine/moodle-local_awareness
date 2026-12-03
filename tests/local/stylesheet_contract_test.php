@@ -320,11 +320,13 @@ final class stylesheet_contract_test extends \basic_testcase {
         $checked = 0;
         $unscoped = [];
         foreach ($this->selectors() as $selector) {
-            if (!preg_match('/#(?!awareness-)[\w-]+|\[id\b/', $selector)) {
+            // The link buttons' rule starts at core's page ids and goes on with the plugin's own class.
+            $own = preg_replace('/^#page-wrapper #page (?=\.local-awareness-)/', '', $selector);
+            if (!preg_match('/#(?!awareness-)[\w-]+|\[id\b/', $own)) {
                 continue;
             }
             $checked++;
-            if (!str_starts_with($selector, '.local-awareness-editor ')) {
+            if (!str_starts_with($own, '.local-awareness-editor ')) {
                 $unscoped[] = $selector;
             }
         }

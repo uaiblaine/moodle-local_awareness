@@ -8,6 +8,9 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- **"Clear filters" on the notice list and the help icons of the notice editor no longer underline**
+  at rest or under the pointer, in light and dark mode (version 2024100705). Both turn to the link's
+  hover colour when pointed at. Links inside running text keep their underline.
 - Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.
