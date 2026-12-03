@@ -2098,3 +2098,33 @@ body.behat-site .local-awareness-notice.jelly-anim {
 .local-awareness-competency-picker-item {
     padding-right: 0.5rem;
 }
+
+/*
+ * The plugin's link buttons: "Clear filters" on the notice list and the help icons moodleform draws
+ * on the editor. Each is an action that stands on its own, so it carries no underline, at rest or
+ * hovered, in either colour mode; the pointer changes its ink instead, and the focus ring marks the
+ * keyboard. A link inside running text keeps core's underline, and none is listed here.
+ *
+ * Both sit in #page, under #region-main, and core's dark mode underlines every link there at
+ * (1,8,1) and a button.btn-link at (1,7,1); Bootstrap underlines .btn-link:hover and :focus-visible
+ * at (0,2,0). The two ids of #page-wrapper #page outweigh the first, and the plugin's class the
+ * second. A plugin class alone would lose both. Neither control is ever inside a dialogue, so there
+ * is no .modal twin.
+ *
+ * Both are link-coloured at rest, as Bootstrap's .btn-link paints them, and take the link's hover
+ * colour when pointed at.
+ *
+ * Held by tests/local/link_buttons_css_test.php, which lists every btn-link the plugin draws.
+ */
+#page-wrapper #page .local-awareness-filter-clear,
+#page-wrapper #page .local-awareness-editor .mform .btn-link.p-0 {
+    text-decoration: none;
+}
+
+#page-wrapper #page .local-awareness-filter-clear:hover,
+#page-wrapper #page .local-awareness-filter-clear:focus,
+#page-wrapper #page .local-awareness-editor .mform .btn-link.p-0:hover,
+#page-wrapper #page .local-awareness-editor .mform .btn-link.p-0:focus {
+    color: var(--bs-link-hover-color, var(--bs-primary-text-emphasis, #0a4a84));
+    text-decoration: none;
+}
