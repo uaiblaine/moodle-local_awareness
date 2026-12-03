@@ -1,0 +1,35 @@
+[
+  {
+    "name": "notice-list",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/local/awareness/managenotice.php?courseid=184",
+    "caption": "The notice list of a course: status, insistence, schedule and audience of each notice, with its actions",
+    "camp": true,
+    "viewport": "1440x1000"
+  },
+  {
+    "name": "notice-preview",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/local/awareness/managenotice.php?courseid=184",
+    "caption": "The preview of a must-acknowledge notice, as a reader sees it before they can accept or decline",
+    "camp": true,
+    "actions": [
+      {
+        "click": ".notice-preview[data-noticeid=\"2\"]"
+      },
+      {
+        "wait": 1500
+      }
+    ]
+  },
+  {
+    "name": "acknowledgements",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/local/awareness/report/acknowledged_systemreport.php?noticeid=2",
+    "caption": "The acknowledgement report of a notice: who accepted it and when, with downloadable exports",
+    "camp": true
+  }
+]
