@@ -25,7 +25,7 @@ description: |
   - Reports of acknowledgements and dismissals with exports, five Report Builder data sources and
     click tracking of the links inside a notice.
 
-  **Requirements.** Moodle 5.3 and PHP 8.3 or later (this branch; each Moodle version has its own
+  **Requirements.** Moodle 5.1 and PHP 8.2 or later (this branch; each Moodle version has its own
   branch). No dependency on another plugin and no external service.
 
   **Capabilities.** `local/awareness:manage`, `local/awareness:viewreports`,
@@ -54,7 +54,7 @@ labels:
 links:
   docs: https://github.com/uaiblaine/moodle-local_awareness#readme
   issues: https://github.com/uaiblaine/moodle-local_awareness/issues
-  changelog: https://github.com/uaiblaine/moodle-local_awareness/blob/main/CHANGELOG.md
+  changelog: https://github.com/uaiblaine/moodle-local_awareness/blob/MOODLE_501_STABLE/CHANGELOG.md
 # 1-10 raster images, the lead first, each 1440 px or less on the longest side (the registry
 # shrinks anything larger), unique file stems, captions in sentence case of at most 120
 # characters. `mdl shots <repo>` takes them on m503 and rewrites this block from
