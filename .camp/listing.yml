@@ -54,7 +54,7 @@ labels:
 links:
   docs: https://github.com/uaiblaine/moodle-local_awareness#readme
   issues: https://github.com/uaiblaine/moodle-local_awareness/issues
-  changelog: https://github.com/uaiblaine/moodle-local_awareness/blob/main/CHANGELOG.md
+  changelog: https://github.com/uaiblaine/moodle-local_awareness/blob/MOODLE_503_STABLE/CHANGELOG.md
 # 1-10 raster images, the lead first, each 1440 px or less on the longest side (the registry
 # shrinks anything larger), unique file stems, captions in sentence case of at most 120
 # characters. `mdl shots <repo>` takes them on m503 and rewrites this block from
