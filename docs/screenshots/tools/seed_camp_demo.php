@@ -90,7 +90,7 @@ foreach ($people as $key => [$first, $last]) {
             'username' => $username,
             'firstname' => $first,
             'lastname' => $last,
-            'email' => $username . '@example.com',
+            'email' => strtolower($first . '.' . $last) . '@example.com',
             'idnumber' => 'LADEMO-' . strtoupper($key),
         ]);
         $say('created', "user $username");
