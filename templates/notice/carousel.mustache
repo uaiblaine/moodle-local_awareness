@@ -26,23 +26,26 @@
 
     Context variables required for this template:
       * total - the number of slides
+      * statuslabel - the status line at the start ("Slide 1 of N"), built by the module
       * slides - a list of slides, each with type (image, video or text), html (the rendered media,
         trusted, from helper::render_slides()), caption (plain text), index (from 0), number
-        (from 1) and first (true on the first slide only)
+        (from 1), first (true on the first slide only), gotolabel and slideoflabel (the dot's and the
+        slide's labels, built by the module from the number)
 
     Example context (json):
     {
         "total": 2,
+        "statuslabel": "Slide 1 of 2",
         "slides": [
-            {"type": "image", "html": "<img src=\"lab.png\" alt=\"The lab\" class=\"local-awareness-slide-image\">", "caption": "The lab", "index": 0, "number": 1, "first": true},
-            {"type": "text", "html": "", "caption": "Just words", "index": 1, "number": 2, "first": false}
+            {"type": "image", "html": "<img src=\"lab.png\" alt=\"The lab\" class=\"local-awareness-slide-image\">", "caption": "The lab", "index": 0, "number": 1, "first": true, "gotolabel": "Go to slide 1", "slideoflabel": "Slide 1 of 2"},
+            {"type": "text", "html": "", "caption": "Just words", "index": 1, "number": 2, "first": false, "gotolabel": "Go to slide 2", "slideoflabel": "Slide 2 of 2"}
         ]
     }
 }}
 <div class="local-awareness-carousel" role="region" aria-roledescription="{{#cleanstr}}carousel:label, local_awareness{{/cleanstr}}" aria-label="{{#cleanstr}}carousel:label, local_awareness{{/cleanstr}}" data-region="carousel-root" data-total="{{total}}">
     <div class="local-awareness-carousel-track" data-region="carousel-track">
         {{#slides}}
-            <div class="local-awareness-carousel-slide local-awareness-carousel-slide--{{type}}" role="group" aria-roledescription="{{#cleanstr}}carousel:slide, local_awareness{{/cleanstr}}" aria-label="{{#cleanstr}}carousel:slideof, local_awareness, { "index": "{{number}}", "total": "{{total}}" }{{/cleanstr}}" data-region="carousel-slide" data-index="{{index}}" {{^first}}hidden{{/first}}>
+            <div class="local-awareness-carousel-slide local-awareness-carousel-slide--{{type}}" role="group" aria-roledescription="{{#cleanstr}}carousel:slide, local_awareness{{/cleanstr}}" aria-label="{{slideoflabel}}" data-region="carousel-slide" data-index="{{index}}" {{^first}}hidden{{/first}}>
                 <div class="local-awareness-carousel-media">{{{html}}}</div>
                 {{#caption}}<p class="local-awareness-carousel-caption">{{caption}}</p>{{/caption}}
             </div>
@@ -56,8 +59,8 @@
     </button>
     <div class="local-awareness-carousel-dots" role="group" aria-label="{{#cleanstr}}carousel:choose, local_awareness{{/cleanstr}}" data-region="carousel-dots">
         {{#slides}}
-            <button type="button" class="local-awareness-carousel-dot" data-action="carousel-goto" data-index="{{index}}" aria-label="{{#cleanstr}}carousel:goto, local_awareness, {{number}}{{/cleanstr}}" {{#first}}aria-current="true"{{/first}}></button>
+            <button type="button" class="local-awareness-carousel-dot" data-action="carousel-goto" data-index="{{index}}" aria-label="{{gotolabel}}" {{#first}}aria-current="true"{{/first}}></button>
         {{/slides}}
     </div>
-    <p class="local-awareness-offscreen" aria-live="polite" data-region="carousel-status">{{#str}}carousel:slideof, local_awareness, { "index": "1", "total": "{{total}}" }{{/str}}</p>
+    <p class="local-awareness-offscreen" aria-live="polite" data-region="carousel-status">{{statuslabel}}</p>
 </div>
