@@ -8,6 +8,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- The carousel's slide, dot and status labels and the notice list's result count are now built by the
+  module or the table and printed escaped once, instead of being handed to the string helper as a
+  variable (D200, K41). No visible change; a new test fails when a template does it again
+  (version 2026100507).
 - **"Clear filters" on the notice list and the help icons of the notice editor no longer underline**
   at rest or under the pointer, in light and dark mode (version 2026100506). Both turn to the link's
   hover colour when pointed at. Links inside running text keep their underline.

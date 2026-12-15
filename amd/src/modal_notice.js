@@ -24,8 +24,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'local_awareness/carousel'],
-    function($, Modal, KeyCodes, Templates, Carousel) {
+define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 'local_awareness/carousel'],
+    function($, Modal, KeyCodes, Templates, Str, Carousel) {
 
         var SELECTORS = {
             CLOSE_BUTTON: '[data-action="close"]',
@@ -519,21 +519,38 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'local_aware
 
             if (notice.template === 'carousel' && notice.slides && notice.slides.length) {
                 shown = true;
-                var context = {
-                    total: notice.slides.length,
-                    slides: notice.slides.map(function(slide, index) {
-                        return {
-                            type: slide.type,
-                            html: slide.html,
-                            caption: slide.caption,
-                            index: index,
-                            number: index + 1,
-                            first: index === 0
-                        };
-                    })
-                };
-                pending.push(Templates.render(TEMPLATES.CAROUSEL, context).then(function(html, js) {
-                    Templates.replaceNodeContents(carousel, html, js);
+                var total = notice.slides.length;
+                // The slide labels carry numbers, so they are built here from the plain values and
+                // printed by the template with double stashes. carousel.js builds the status line
+                // from the same key with the same two numbers when a slide changes.
+                var requests = [{key: 'carousel:slideof', component: 'local_awareness', param: {index: 1, total: total}}];
+                notice.slides.forEach(function(slide, index) {
+                    requests.push({key: 'carousel:goto', component: 'local_awareness', param: index + 1});
+                    requests.push({
+                        key: 'carousel:slideof',
+                        component: 'local_awareness',
+                        param: {index: index + 1, total: total}
+                    });
+                });
+                pending.push(Str.getStrings(requests).then(function(labels) {
+                    return Templates.renderForPromise(TEMPLATES.CAROUSEL, {
+                        total: total,
+                        statuslabel: labels[0],
+                        slides: notice.slides.map(function(slide, index) {
+                            return {
+                                type: slide.type,
+                                html: slide.html,
+                                caption: slide.caption,
+                                index: index,
+                                number: index + 1,
+                                first: index === 0,
+                                gotolabel: labels[1 + (index * 2)],
+                                slideoflabel: labels[2 + (index * 2)]
+                            };
+                        })
+                    });
+                }).then(function(rendered) {
+                    Templates.replaceNodeContents(carousel, rendered.html, rendered.js);
                     unboundMediaWidth(carousel[0]);
                     Carousel.mount(carousel[0].querySelector(SELECTORS.CAROUSEL_ROOT));
                     return null;

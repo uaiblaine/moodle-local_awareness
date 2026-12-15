@@ -23,13 +23,13 @@
     its sentence are decided in one place, so there is no window in which the two disagree.
 
     Context variables required:
-    * count (string) — the already-formatted number of matching notices
+    * countlabel (string) — the result line, built from the already-formatted number of matching notices
 
     Example context (json):
     {
-        "count": "25"
+        "countlabel": "Notices found: 25"
     }
 }}
 <p class="local-awareness-resultcount" aria-live="polite">
-    {{#str}}manage:resultcount, local_awareness, {{count}}{{/str}}
+    {{countlabel}}
 </p>
