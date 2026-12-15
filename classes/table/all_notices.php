@@ -291,7 +291,7 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
         global $OUTPUT;
 
         echo $OUTPUT->render_from_template('local_awareness/manage/resultcount', [
-            'count' => number_format($this->get_total_rows()),
+            'countlabel' => get_string('manage:resultcount', 'local_awareness', number_format($this->get_total_rows())),
         ]);
     }
 
