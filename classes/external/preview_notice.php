@@ -25,6 +25,7 @@ use local_awareness\form\notice_form;
 use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\local\notice_payload;
+use local_awareness\local\plaintext;
 use local_awareness\persistent\awareness;
 
 /**
@@ -205,7 +206,7 @@ class preview_notice extends external_api {
         $slides = [];
         // No more rows than the form builds: each one is a draft area read and a render.
         foreach (array_slice($rows, 0, notice_form::SLIDES_MAX) as $row) {
-            $caption = format_string((string) $row['caption'], true, ['context' => $context, 'escape' => false]);
+            $caption = plaintext::format((string) $row['caption'], $context);
             $url = self::draft_file_url((int) $row['imagedraftid']);
             $link = trim((string) $row['videourl']);
             if ($url !== '') {

@@ -28,6 +28,7 @@ use lang_string;
 use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\local\group_scope;
+use local_awareness\local\plaintext;
 use local_awareness\persistent\acknowledgement as acknowledgement_persistent;
 use local_awareness\persistent\awareness;
 use local_awareness\reportbuilder\local\entities\acknowledgement;
@@ -126,10 +127,9 @@ class dismissed_notice extends system_report {
 
         $this->set_initial_sort_column('acknowledgement:timecreated', SORT_DESC);
         // The download name identifies the notice by id and title; see acknowledged_notice::initialise().
-        $noticetitle = format_string(
+        $noticetitle = plaintext::format(
             (string) $DB->get_field('local_awareness', 'title', ['id' => $noticeid]),
-            true,
-            ['context' => context_system::instance(), 'escape' => false]
+            context_system::instance()
         );
         $downloadname = (object) [
             'id' => $noticeid,

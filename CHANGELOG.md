@@ -8,6 +8,11 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- Notice titles, slide captions, and course, cohort and group names are plain text on a site that has
+  switched off "Remove HTML tags from all activity names" (`formatstringstriptags`), where
+  `format_string()` returns HTML even with escaping off and "R&D" was drawn as "R&amp;D". They are
+  formatted by the new `local\plaintext` helper, held by a test that scans the plugin. Nothing changes
+  with the setting on. No database changes (version 2026100508).
 - The carousel's slide, dot and status labels and the notice list's result count are now built by the
   module or the table and printed escaped once, instead of being handed to the string helper as a
   variable (D200, K41). No visible change; a new test fails when a template does it again

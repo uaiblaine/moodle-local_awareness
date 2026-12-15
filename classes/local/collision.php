@@ -256,9 +256,8 @@ class collision {
      *
      * Two sinks, two spellings. A notification message is rendered as HTML, so it takes the escaped
      * spelling ($escape true). A PARAM_TEXT return written through textContent takes the plain one
-     * ($escape false), stripped of tags as well: clean_returnvalue() throws when PARAM_TEXT's
-     * strip_tags() would change the value, and with formatstringstriptags off format_string() keeps
-     * tags.
+     * ($escape false, {@see plaintext}), stripped of tags as well: clean_returnvalue() throws when
+     * PARAM_TEXT's strip_tags() would change the value.
      *
      * @param awareness[] $clashes The competing notices, as clashes_for() returns them.
      * @param author_scope $scope The scope of the author being warned.
@@ -269,8 +268,10 @@ class collision {
         $context = \context_system::instance();
         $titles = [];
         foreach ($clashes as $notice) {
-            $title = format_string(self::visible_title($notice, $scope), true, ['context' => $context, 'escape' => $escape]);
-            $titles[] = $escape ? $title : strip_tags($title);
+            $title = self::visible_title($notice, $scope);
+            $titles[] = $escape
+                ? format_string($title, true, ['context' => $context])
+                : strip_tags(plaintext::format($title, $context));
         }
 
         return $titles;

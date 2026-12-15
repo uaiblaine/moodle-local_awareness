@@ -21,6 +21,7 @@ use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\local\group_scope;
 use local_awareness\local\collision;
+use local_awareness\local\plaintext;
 use local_awareness\persistent\audience_job;
 use local_awareness\persistent\awareness;
 use moodle_url;
@@ -732,9 +733,9 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
          * collision::clash_titles_for() returns the rivals' titles raw. They are formatted as the
          * title column formats its own, but unescaped: the explanation reaches double stashes.
          */
-        $options = ['context' => \context_system::instance(), 'escape' => false];
+        $context = \context_system::instance();
         $clashes = array_map(
-            static fn(string $title): string => format_string($title, true, $options),
+            static fn(string $title): string => plaintext::format($title, $context),
             $this->clashtitles[(int) $awareness->get('id')] ?? []
         );
         $explanation = empty($clashes)
@@ -904,7 +905,7 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
         $names = array_map(static function ($cohortid) use ($options, $context) {
             $name = helper::get_cohort_name((int) $cohortid, $options);
 
-            return format_string($name, true, ['context' => $context, 'escape' => false]);
+            return plaintext::format($name, $context);
         }, $cohorts);
         $list = implode(', ', $names);
 
@@ -954,7 +955,7 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
                 }
                 $context = \context_course::instance($courseid, IGNORE_MISSING) ?: \context_system::instance();
                 // Unescaped: the line and the list reach double stashes, which escape them.
-                $this->groupnames[(int) $group->id] = format_string($group->name, true, ['context' => $context, 'escape' => false]);
+                $this->groupnames[(int) $group->id] = plaintext::format($group->name, $context);
             }
         }
 
@@ -985,7 +986,7 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
          */
         $context = \context_system::instance();
         $title = format_string($awareness->get('title'), true, ['context' => $context]);
-        $titleplain = format_string($awareness->get('title'), true, ['context' => $context, 'escape' => false]);
+        $titleplain = plaintext::format($awareness->get('title'), $context);
 
         /*
          * The path is PARAM_RAW too, but a URL pattern rather than prose: it is passed raw and
@@ -1000,13 +1001,9 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
         if ($courseid > 0 && $this->scope()->is_site()) {
             if (isset($this->coursenames[$courseid])) {
                 // Unescaped: the sentence reaches a double stash.
-                $name = format_string(
+                $name = plaintext::format(
                     $this->coursenames[$courseid]->fullname,
-                    true,
-                    [
-                        'context' => \context_course::instance($courseid, IGNORE_MISSING) ?: \context_system::instance(),
-                        'escape' => false,
-                    ]
+                    \context_course::instance($courseid, IGNORE_MISSING) ?: \context_system::instance()
                 );
                 $course = [
                     'name' => get_string('manage:scope:course', 'local_awareness', $name),

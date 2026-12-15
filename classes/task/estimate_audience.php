@@ -18,6 +18,7 @@ namespace local_awareness\task;
 
 use local_awareness\audience\estimator;
 use local_awareness\local\author_scope;
+use local_awareness\local\plaintext;
 use local_awareness\persistent\audience_job;
 
 /**
@@ -104,7 +105,7 @@ class estimate_audience extends \core\task\adhoc_task {
             ? \context_system::instance()
             : (\context_course::instance($scope->get_courseid(), IGNORE_MISSING) ?: \context_system::instance());
         $data = (object) [
-            'title' => format_string($notice->get('title'), true, ['context' => $context, 'escape' => false]),
+            'title' => plaintext::format($notice->get('title'), $context),
             'count' => (int) $job->get('resultcount'),
         ];
 
