@@ -19,6 +19,7 @@ namespace local_awareness;
 use local_awareness\local\author_scope;
 use local_awareness\local\group_scope;
 use local_awareness\local\page_probe;
+use local_awareness\local\plaintext;
 use local_awareness\local\role_scope;
 use local_awareness\local\window;
 use local_awareness\persistent\awareness;
@@ -2380,8 +2381,8 @@ class helper {
      *
      * A builder over stored rows rather than a parser over the content: each slide already says
      * what it is. Image slides carry a pluginfile URL keyed by the slide id; video slides carry
-     * the player the multimedia filter built; the caption is plain text, rendered through
-     * format_string() with escaping off because the template's double stash escapes it once.
+     * the player the multimedia filter built; the caption takes its plain spelling
+     * ({@see plaintext}) because the template's double stash escapes it once.
      *
      * @param awareness $notice The notice.
      * @return array[] Each entry has type (image|video|text), html and caption.
@@ -2390,7 +2391,7 @@ class helper {
         $context = \context_system::instance();
         $slides = [];
         foreach (slide::for_notice((int) $notice->get('id')) as $slide) {
-            $caption = format_string((string) $slide->get('caption'), true, ['context' => $context, 'escape' => false]);
+            $caption = plaintext::format((string) $slide->get('caption'), $context);
             $type = $slide->get_mediatype();
             $html = '';
             if ($type === slide::MEDIA_IMAGE) {
