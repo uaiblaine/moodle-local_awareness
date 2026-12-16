@@ -260,4 +260,22 @@ final class collision_external_test extends \advanced_testcase {
         $this->assertFalse($response['error'], 'the response failed cleaning');
         $this->assertSame(['Renewal rival'], $response['data']['titles']);
     }
+
+    /**
+     * On such a site a title is still text: the ampersand arrives as typed, not as the entity
+     * format_string() returns there.
+     */
+    public function test_a_title_with_an_ampersand_is_plain_when_the_site_does_not_strip_tags(): void {
+        $this->setAdminUser();
+        set_config('formatstringstriptags', 0);
+        \core\di::reset_container();
+        $this->repeating('<b>Aula</b> R&D', '/my/%');
+
+        $result = \core_external\external_api::clean_returnvalue(
+            check_collision::execute_returns(),
+            check_collision::execute(0, '/my/%', true)
+        );
+
+        $this->assertSame(['Aula R&D'], $result['titles']);
+    }
 }
