@@ -487,7 +487,7 @@ Behat site fails every scenario on the same core locator and looks like your bug
   triple stash. Both lists come from one `listable_cohorts()`, so `allowed_cohorts()` validates
   exactly what the menu offers. In the manage list only the title's triple stash takes the escaped
   `format_string()`; the tooltip, the course chip, the group and cohort lines and the conflict
-  explanation take `['escape' => false]`. `tests/table/all_notices_rendering_test.php` and
+  explanation take `local\plaintext::format()`. `tests/table/all_notices_rendering_test.php` and
   `author_scope_test` pin both directions with a bare `&`. The same split holds for rivals in a
   collision warning: `collision::formatted_titles($clashes, $scope, $escape)` is the one place
   they are redacted and spelt, escaped for a notification message (`editnotice.php`), plain and

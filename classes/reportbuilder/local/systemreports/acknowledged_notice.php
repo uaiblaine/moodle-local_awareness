@@ -28,6 +28,7 @@ use lang_string;
 use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\local\group_scope;
+use local_awareness\local\plaintext;
 use local_awareness\persistent\acknowledgement as acknowledgement_persistent;
 use local_awareness\persistent\awareness;
 use local_awareness\reportbuilder\local\entities\acknowledgement;
@@ -130,15 +131,13 @@ class acknowledged_notice extends system_report {
          * and by title, so the file is readable.
          *
          * The title is PARAM_RAW and up to 1333 characters, so it is formatted and truncated first.
-         * escape => false because the sink is a plain-text Content-Disposition header: the escaped
-         * spelling would leave a literal "amp;" in the name once clean_filename() strips the
-         * ampersand. The non-escaped branch of format_string() still strips tags and resolves
-         * multilang.
+         * The plain spelling ({@see plaintext}) because the sink is a plain-text Content-Disposition
+         * header: the escaped spelling would leave a literal "amp;" in the name once clean_filename()
+         * strips the ampersand. It still has its tags stripped and multilang resolved.
          */
-        $noticetitle = format_string(
+        $noticetitle = plaintext::format(
             (string) $DB->get_field('local_awareness', 'title', ['id' => $noticeid]),
-            true,
-            ['context' => context_system::instance(), 'escape' => false]
+            context_system::instance()
         );
         $downloadname = (object) [
             'id' => $noticeid,

@@ -28,6 +28,7 @@ use lang_string;
 use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\local\group_scope;
+use local_awareness\local\plaintext;
 use local_awareness\persistent\awareness;
 use local_awareness\reportbuilder\local\entities\acknowledgement;
 use local_awareness\reportbuilder\local\entities\notice;
@@ -130,7 +131,7 @@ class course_notices extends system_report {
         $downloadname = (object) [
             'id' => $courseid,
             'shortname' => core_text::substr(
-                $context ? format_string($shortname, true, ['context' => $context, 'escape' => false]) : $shortname,
+                $context ? plaintext::format($shortname, $context) : $shortname,
                 0,
                 60
             ),
