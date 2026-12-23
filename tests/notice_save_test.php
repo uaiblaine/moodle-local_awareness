@@ -45,6 +45,9 @@ require_once(__DIR__ . '/fixtures/failing_database.php');
 final class notice_save_test extends \advanced_testcase {
     use editor_submission;
 
+    /** @var string The layout of the notices saved: no layout shows both the slides and the background picture. */
+    private string $layout = 'carousel';
+
     #[\Override]
     protected function setUp(): void {
         global $CFG;
@@ -64,7 +67,7 @@ final class notice_save_test extends \advanced_testcase {
     }
 
     /**
-     * A carousel notice as an author leaves it in the editor, posted.
+     * A notice as an author leaves it in the editor, posted.
      *
      * @param string $name The title; the link, the captions and the new files carry it too.
      * @param array $files File name => content, of the pictures in the text.
@@ -92,7 +95,7 @@ final class notice_save_test extends \advanced_testcase {
         $fields = array_replace_recursive($fields, [
             'title' => $name,
             'content' => ['text' => "<p>{$pictures}<a href=\"https://example.com/{$name}\">Policy</a></p>"],
-            'template' => 'carousel',
+            'template' => $this->layout,
             'enabled' => 1,
             'insistence' => awareness::INSISTENCE_ACKNOWLEDGE,
             'slide_media' => [slide::MEDIA_IMAGE, slide::MEDIA_IMAGE],
@@ -186,15 +189,15 @@ final class notice_save_test extends \advanced_testcase {
      * @param string $name 'Old' or 'New'.
      * @return array
      */
-    private static function whole(string $name): array {
+    private function whole(string $name): array {
         return [
             'live' => true,
             'title' => $name,
             'drafts' => 0,
             'pictures' => ['same.png' => "{$name} same", strtolower($name) . '.png' => "{$name} only"],
             'links' => ["https://example.com/{$name}"],
-            'cover' => "{$name} cover",
-            'slides' => [["{$name} one", "{$name} slide"], ["{$name} two", null]],
+            'cover' => $this->layout === 'hero' ? "{$name} cover" : null,
+            'slides' => $this->layout === 'carousel' ? [["{$name} one", "{$name} slide"], ["{$name} two", null]] : [],
         ];
     }
 
@@ -243,22 +246,22 @@ final class notice_save_test extends \advanced_testcase {
         $this->preventResetByRollback();
         $notice = $this->stored();
         $id = (int) $notice->get('id');
-        $this->assertEquals(self::whole('Old'), $this->served($id), 'precondition: the notice is live and whole');
+        $this->assertEquals($this->whole('Old'), $this->served($id), 'precondition: the notice is live and whole');
         $rows = $this->stored_rows();
         $next = $this->next($notice);
 
         $sink = $this->redirectEvents();
         $stopped = failing_database::stops($verb, $table, fn() => helper::update_notice($notice, $next));
         $this->assertTrue($stopped, 'nothing stopped it');
-        $this->assertEquals(self::whole('Old'), $this->served($id));
+        $this->assertEquals($this->whole('Old'), $this->served($id));
         $this->assertSame($rows, $this->stored_rows(), 'the save left something behind');
         $logged = array_filter($sink->get_events(), static fn($event): bool => $event->component === 'local_awareness');
         $this->assertSame([], $logged, 'a save that changed nothing is logged');
 
         // Control: the same author saves again, and it is the new notice that is live and whole.
         helper::update_notice(new awareness($id), $this->next(new awareness($id)));
-        $this->assertEquals(self::whole('New'), $this->served($id));
-        $this->assertSame(['New-cover.png', 'new.png', 'same.png', 'slide.png'], $this->stored_rows()['files']);
+        $this->assertEquals($this->whole('New'), $this->served($id));
+        $this->assertSame(['new.png', 'same.png', 'slide.png'], $this->stored_rows()['files']);
         $this->assertSame(1, $this->stored_rows()['local_awareness_hlinks']);
     }
 
@@ -297,7 +300,7 @@ final class notice_save_test extends \advanced_testcase {
 
         // The author uploads it all again, and nothing is left of what this save did not get to.
         helper::update_notice(new awareness($id), $this->next(new awareness($id)));
-        $this->assertEquals(self::whole('New'), $this->served($id));
+        $this->assertEquals($this->whole('New'), $this->served($id));
         $this->assertSame(self::ROWS_OF_ONE, $this->stored_rows());
     }
 
@@ -306,7 +309,7 @@ final class notice_save_test extends \advanced_testcase {
         'local_awareness' => 1,
         'local_awareness_slides' => 2,
         'local_awareness_hlinks' => 1,
-        'files' => ['New-cover.png', 'new.png', 'same.png', 'slide.png'],
+        'files' => ['new.png', 'same.png', 'slide.png'],
     ];
 
     /**
@@ -318,21 +321,24 @@ final class notice_save_test extends \advanced_testcase {
     private function assert_whole_but_for_the_picture_kept_in_place(string $name, array $served): void {
         $this->assertContains($served['pictures']['same.png'] ?? null, ['Old same', 'New same']);
         $served['pictures']['same.png'] = "{$name} same";
-        $this->assertEquals(self::whole($name), $served);
+        $this->assertEquals($this->whole($name), $served);
     }
 
     /**
-     * Every write of an update, and the notice that is live when it is killed there.
+     * Every write of an update, and the notice that is live when it is killed there, under a layout with
+     * slides and under one with a background picture.
      *
-     * @return array Label => [verb, table, name].
+     * @return array Label => [verb, table, name, layout].
      */
     public static function every_write_provider(): array {
         $writes = [];
-        foreach (self::before_the_rows_provider() as $label => [$verb, $table]) {
-            $writes[$label] = [$verb, $table, 'Old'];
-        }
-        foreach (self::after_the_rows_provider() as $label => [$verb, $table]) {
-            $writes[$label] = [$verb, $table, 'New'];
+        foreach (['Old' => self::before_the_rows_provider(), 'New' => self::after_the_rows_provider()] as $name => $provided) {
+            foreach ($provided as $label => [$verb, $table]) {
+                $writes["{$label}, with slides"] = [$verb, $table, $name, 'carousel'];
+                if ($table !== 'local_awareness_slides') {
+                    $writes["{$label}, with a background"] = [$verb, $table, $name, 'hero'];
+                }
+            }
         }
 
         return $writes;
@@ -344,9 +350,11 @@ final class notice_save_test extends \advanced_testcase {
      * @param string $verb The write it is killed at.
      * @param string $table And its table.
      * @param string $name The notice that is live then.
+     * @param string $layout The notice's layout.
      */
     #[DataProvider('every_write_provider')]
-    public function test_what_a_killed_save_left_is_nobody_s(string $verb, string $table, string $name): void {
+    public function test_what_a_killed_save_left_is_nobody_s(string $verb, string $table, string $name, string $layout): void {
+        $this->layout = $layout;
         // A save rolls its own transaction back, which the one PHPUnit resets with cannot hold.
         $this->preventResetByRollback();
         $notice = $this->stored();
@@ -362,16 +370,19 @@ final class notice_save_test extends \advanced_testcase {
         $opened = $this->open_editor(new awareness($id));
         $picture = strtolower($name) . '.png';
         $this->assertSame([$picture, 'same.png'], $this->draft_names((int) $opened['content']['itemid']));
-        $this->assertSame(["{$name}-cover.png"], $this->draft_names((int) $opened['bgimage']));
-        $this->assertSame(["{$name} one", "{$name} two"], array_values($opened['slide_caption']));
+        $covers = $layout === 'hero' ? ["{$name}-cover.png"] : [];
+        $this->assertSame($covers, $this->draft_names((int) $opened['bgimage']));
+        $captions = $layout === 'carousel' ? ["{$name} one", "{$name} two"] : ['', ''];
+        $this->assertSame($captions, array_values($opened['slide_caption']));
 
         // Opened and saved with nothing changed, it is the same notice and the only thing stored.
         $served = $this->served($id);
         $this->save_untouched($id);
         $this->assertEquals($served, $this->served($id));
         $rows = $this->stored_rows();
-        $this->assertEqualsCanonicalizing(["{$name}-cover.png", $picture, 'same.png', 'slide.png'], $rows['files']);
-        $this->assertSame([1, 2, 1], [
+        $slides = $layout === 'carousel' ? ['slide.png'] : [];
+        $this->assertEqualsCanonicalizing([$picture, 'same.png', ...$covers, ...$slides], $rows['files']);
+        $this->assertSame([1, $layout === 'carousel' ? 2 : 0, 1], [
             $rows['local_awareness'], $rows['local_awareness_slides'], $rows['local_awareness_hlinks'],
         ]);
     }
@@ -414,6 +425,7 @@ final class notice_save_test extends \advanced_testcase {
         role_assign($role, $author->id, \context_system::instance()->id);
         $this->setUser($author);
         $CFG->maxbytes = 200;
+        $this->layout = 'hero';
         $notice = $this->stored();
         $id = (int) $notice->get('id');
 
@@ -421,7 +433,7 @@ final class notice_save_test extends \advanced_testcase {
         // The only background picture is in a folder, which the field does not offer and a request can still post.
         $this->fill_draft((int) $_REQUEST['bgimage'], ['folder/cover.png' => 'In a folder']);
         $stored = null;
-        $met = failing_database::meets('insert', 'local_awareness_slides', function () use (&$stored): void {
+        $met = failing_database::meets('insert', 'local_awareness_hlinks', function () use (&$stored): void {
             $stored = $this->stored_rows()['files'];
         }, fn() => helper::update_notice($notice, $data));
 
@@ -435,7 +447,7 @@ final class notice_save_test extends \advanced_testcase {
         // Control: the same pictures within the limits are taken.
         $this->setAdminUser();
         helper::update_notice(new awareness($id), $this->next(new awareness($id)));
-        $this->assertEquals(self::whole('New'), $this->served($id));
+        $this->assertEquals($this->whole('New'), $this->served($id));
     }
 
     /**
@@ -466,6 +478,102 @@ final class notice_save_test extends \advanced_testcase {
     }
 
     /**
+     * A banner created through the page has no background picture, and its column says so with a 0.
+     *
+     * The layout hides the field, so nothing is posted of it, and the form answers with the draft area it
+     * had prepared: a number that is no answer to whether there is a picture.
+     */
+    public function test_a_layout_without_a_background_stores_no_draft_id(): void {
+        global $DB;
+
+        $fields = $this->open_editor();
+        $fields['title'] = 'A banner';
+        $fields['content']['text'] = '<p>Read it.</p>';
+        $fields['template'] = 'banner';
+        $fields['position'] = 'top';
+        $this->post_page(['noticeid' => 0, 'action' => 'create'], $fields);
+        $id = (int) $DB->get_field('local_awareness', 'id', ['title' => 'A banner'], MUST_EXIST);
+        $this->assertSame(0, (int) $DB->get_field('local_awareness', 'bgimage', ['id' => $id]));
+
+        // Control: a layout with one stores 1, and keeps it through a layout that hides it.
+        foreach (['hero' => 1, 'banner' => 1] as $template => $stored) {
+            $fields = $this->open_editor(new awareness($id));
+            $fields['template'] = $template;
+            $fields['position'] = 'top';
+            if ($template === 'hero') {
+                $this->fill_draft((int) $fields['bgimage'], ['cover.png' => 'Cover']);
+            }
+            $this->post_page(['noticeid' => $id, 'action' => 'edit'], $fields);
+            $this->assertSame($stored, (int) $DB->get_field('local_awareness', 'bgimage', ['id' => $id]), $template);
+        }
+        $this->assertStringContainsString('cover.png', helper::get_bgimage_url($id));
+    }
+
+    /**
+     * A stored video slide opens as a video, and a save that changes nothing keeps its link.
+     */
+    public function test_an_untouched_save_keeps_a_video_slide(): void {
+        $notice = $this->stored();
+        $id = (int) $notice->get('id');
+        $fields = $this->open_editor($notice);
+        $fields['slide_media'][1] = slide::MEDIA_VIDEO;
+        $fields['slide_videourl'][1] = 'https://example.com/v.mp4';
+        helper::update_notice($notice, $this->post_editor($fields, $notice));
+        $slides = static fn(): array => array_map(static fn(slide $slide): array => [
+            (int) $slide->get('id'), $slide->get_mediatype(), (string) $slide->get('videourl'), $slide->get('caption'),
+        ], slide::for_notice($id));
+        $stored = $slides();
+        $this->assertSame([slide::MEDIA_VIDEO, 'https://example.com/v.mp4'], array_slice($stored[1], 1, 2), 'precondition');
+
+        $opened = $this->open_editor(new awareness($id));
+        $this->assertSame([slide::MEDIA_IMAGE, slide::MEDIA_VIDEO], $opened['slide_media'], 'the video opens as an image');
+        $this->save_untouched($id);
+        $this->assertSame($stored, $slides(), 'pressing Save changed a slide nobody touched');
+
+        // Control: a row nobody has filled opens on the image.
+        $this->assertSame([slide::MEDIA_IMAGE, slide::MEDIA_IMAGE], $this->open_editor()['slide_media']);
+    }
+
+    /**
+     * An editor whose layout hides the slides leaves them as they are, whatever another tab did to them meanwhile.
+     */
+    public function test_a_layout_that_hides_the_slides_leaves_them_alone(): void {
+        $notice = $this->stored();
+        $id = (int) $notice->get('id');
+        $slides = fn(): array => $this->served($id)['slides'];
+        $second = $this->open_editor(new awareness($id));
+
+        // The first tab gives a slide another picture, and with it another id.
+        helper::update_notice($notice, $this->next($notice));
+        $saved = $slides();
+        $this->assertSame($this->whole('New')['slides'], $saved);
+
+        // The second one, opened before, goes to a layout without slides.
+        $second['template'] = 'classic';
+        $second['slide_caption'] = ['Typed', 'and hidden'];
+        $notice = new awareness($id);
+        helper::update_notice($notice, $this->post_editor($second, $notice));
+        $this->assertSame('classic', (new awareness($id))->get('template'));
+        $this->assertSame($saved, $slides(), 'slides the author could not see were removed');
+
+        // Back to the carousel they are all there.
+        $fields = $this->open_editor(new awareness($id));
+        $this->assertSame(['New one', 'New two'], $fields['slide_caption']);
+        $fields['template'] = 'carousel';
+        helper::update_notice($notice, $this->post_editor($fields, $notice));
+        $this->assertSame($saved, $slides());
+
+        // Under the layout that hides them they still go with the notice.
+        $fields = $this->open_editor(new awareness($id));
+        $fields['template'] = 'classic';
+        helper::update_notice($notice, $this->post_editor($fields, $notice));
+        set_config('allow_delete', 1, 'local_awareness');
+        helper::delete_notice(new awareness($id));
+        $rows = $this->stored_rows();
+        $this->assertSame([0, []], [$rows['local_awareness_slides'], $rows['files']], 'a deleted notice left its slides');
+    }
+
+    /**
      * Post the editor to editnotice.php, which must save and redirect.
      *
      * @param array $get The address's parameters.
@@ -477,8 +585,10 @@ final class notice_save_test extends \advanced_testcase {
         // The admin tree is cached for the process and says who may open the page.
         admin_get_root(true, false);
 
+        $notice = $get['noticeid'] > 0 ? new awareness($get['noticeid']) : null;
         // A form the page refused would be printed again, and end the process: asked here first.
-        $this->post_editor($fields, $get['noticeid'] > 0 ? new awareness($get['noticeid']) : null);
+        $this->post_editor($fields, $notice);
+        $fields = $this->enabled_fields($fields, $notice);
         notice_form::mock_submit($fields);
         $_SERVER['REQUEST_METHOD'] = 'POST';
         $_GET = $get;
@@ -560,13 +670,13 @@ final class notice_save_test extends \advanced_testcase {
         }, fn() => helper::update_notice($notice, $next));
 
         $this->assertTrue($met, 'no reader came in');
-        $this->assertEquals(self::whole($name), $served);
+        $this->assertEquals($this->whole($name), $served);
         $this->assertNotEmpty($answer['status'], 'the reader accepted a live notice and was told it was not recorded');
         $this->assertTrue($DB->record_exists('local_awareness_ack', [
             'noticeid' => $id, 'userid' => $reader->id, 'action' => acknowledgement::ACTION_ACKNOWLEDGED,
         ]));
         // Control: the save went on to its end.
-        $this->assertEquals(self::whole('New'), $this->served($id));
+        $this->assertEquals($this->whole('New'), $this->served($id));
     }
 
     /**
@@ -676,7 +786,7 @@ final class notice_save_test extends \advanced_testcase {
         $this->assertFalse($live, 'readers are shown a half-written notice');
         $this->assertSame('locktimeout', $refused, 'a half-written notice was acted on');
         $notice = awareness::get_record(['title' => 'New']);
-        $this->assertEquals(self::whole('New'), $this->served((int) $notice->get('id')));
+        $this->assertEquals($this->whole('New'), $this->served((int) $notice->get('id')));
 
         // Control: with the creation over, the same action goes through.
         helper::$verb($notice);
@@ -707,7 +817,7 @@ final class notice_save_test extends \advanced_testcase {
 
         // Control: the author opens it and saves it.
         helper::update_notice($notice, $this->next($notice));
-        $this->assertEquals(self::whole('New'), $this->served((int) $notice->get('id')));
+        $this->assertEquals($this->whole('New'), $this->served((int) $notice->get('id')));
     }
 
     /**

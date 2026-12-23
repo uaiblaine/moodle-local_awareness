@@ -413,9 +413,10 @@ final class layout_form_test extends \advanced_testcase {
         $errors = $this->validate($this->form(), ['template' => 'classic'] + $payload);
         $this->assertArrayNotHasKey('slide_caption[1]', $errors, 'a hidden row stops the save');
 
-        // The hidden row is stored clean, as before, rather than ending the save with an exception.
-        helper::create_new_notice((object) (['title' => 'Hidden captions', 'content' => '<p>Read it.</p>'] + $payload));
-        $notice = awareness::get_record(['title' => 'Hidden captions']);
+        // A caller without the form has the caption stored clean, rather than its save ended by an exception.
+        $bare = ['title' => 'No form', 'content' => '<p>Read it.</p>', 'template' => 'carousel'];
+        helper::create_new_notice((object) ($bare + $payload));
+        $notice = awareness::get_record(['title' => 'No form']);
         $captions = array_map(fn(slide $slide): string => $slide->get('caption'), slide::for_notice((int) $notice->get('id')));
         $this->assertSame(['Rooms with < 5 places', 'Rooms with'], $captions);
     }
@@ -579,7 +580,7 @@ final class layout_form_test extends \advanced_testcase {
     }
 
     /**
-     * A slide's link longer than its column is refused on its row; on the rows another layout hides it is dropped.
+     * A slide's link longer than its column is refused on its row; the rows another layout hides are not read.
      */
     public function test_a_slide_link_longer_than_its_column_is_refused_on_its_row(): void {
         $this->resetAfterTest();
@@ -598,13 +599,12 @@ final class layout_form_test extends \advanced_testcase {
         $this->assertSame($reason, $errors['slide_videourl[1]'] ?? null);
         $this->assertArrayNotHasKey('slide_videourl[0]', $errors, 'a link that fits was refused');
 
-        // The author sees no row to correct under another layout, so the save goes on without that link.
+        // The author sees no row to correct under another layout, so the save goes on, and stores no slide.
         $this->assertArrayNotHasKey('slide_videourl[1]', $this->validate($this->form(), ['template' => 'classic'] + $rows));
         $hidden = ['title' => 'Hidden rows', 'content' => '<p>Read it.</p>', 'template' => 'classic'];
         helper::create_new_notice((object) ($hidden + $rows));
         $notice = awareness::get_record(['title' => 'Hidden rows']);
-        $links = array_map(fn(slide $slide): ?string => $slide->get('videourl'), slide::for_notice((int) $notice->get('id')));
-        $this->assertSame([$fits, null], $links);
+        $this->assertSame([], slide::for_notice((int) $notice->get('id')));
     }
 
     /**

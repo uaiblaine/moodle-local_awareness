@@ -38,7 +38,7 @@ trait editor_submission {
         . 'AAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
     /**
-     * Open the editor, and read from its page what a browser would post if nothing were touched.
+     * Open the editor, and read from its page every field a person finds in it.
      *
      * @param awareness|null $notice The notice to edit, or null for a new one.
      * @param author_scope|null $scope The scope; the notice's own, or the site, when not given.
@@ -59,7 +59,7 @@ trait editor_submission {
     }
 
     /**
-     * Post the editor, and return what the page hands to the save.
+     * Post the editor as a browser does, and return what the page hands to the save.
      *
      * @param array $fields The fields, as {@see self::open_editor()} gives them, changed.
      * @param awareness|null $notice The notice edited, or null for a new one.
@@ -67,10 +67,7 @@ trait editor_submission {
      * @return \stdClass
      */
     protected function post_editor(array $fields, ?awareness $notice = null, ?author_scope $scope = null): \stdClass {
-        global $PAGE;
-
-        $PAGE->set_url('/local/awareness/editnotice.php');
-        notice_form::mock_submit($fields);
+        notice_form::mock_submit($this->enabled_fields($fields, $notice, $scope));
         // The draft areas are read from the request itself.
         $_REQUEST = $_POST;
         $form = new notice_form(null, $this->editor_customdata($notice, $scope));
@@ -87,7 +84,70 @@ trait editor_submission {
     }
 
     /**
-     * What a browser posts of the editor's form in a page.
+     * The fields a browser posts of those in the page: the ones the form's own hideIf() rules leave enabled.
+     *
+     * Core's form.js disables what it hides, and a disabled field is not posted. The rules are read from the
+     * form and applied to the values in it, as form.js does, those of disabled fields included.
+     *
+     * @param array $fields Every field in the page.
+     * @param awareness|null $notice The notice edited, or null for a new one.
+     * @param author_scope|null $scope The scope; the notice's own, or the site, when not given.
+     * @return array
+     */
+    protected function enabled_fields(array $fields, ?awareness $notice = null, ?author_scope $scope = null): array {
+        global $PAGE;
+
+        $PAGE->set_url('/local/awareness/editnotice.php');
+        // Submitted, so that the form has the rows the page has.
+        notice_form::mock_submit($fields);
+        $_REQUEST = $_POST;
+        $form = new notice_form(null, $this->editor_customdata($notice, $scope));
+        $mform = (new \ReflectionProperty(\moodleform::class, '_form'))->getValue($form);
+
+        $disabled = [];
+        foreach ($mform->getLockOptionObject()[1] as $on => $conditions) {
+            $value = self::field($fields, $on);
+            foreach ($conditions as $condition => $values) {
+                foreach ($values as $wanted => $kinds) {
+                    $locks = match ((string) $condition) {
+                        'eq' => $value !== null && in_array((string) $value, explode('|', (string) $wanted), true),
+                        'neq' => $value !== null && !in_array((string) $value, explode('|', (string) $wanted), true),
+                        'checked' => !empty($value),
+                        'notchecked' => empty($value),
+                    };
+                    if ($locks) {
+                        $disabled = array_merge($disabled, ...array_values($kinds));
+                    }
+                }
+            }
+        }
+        foreach ($disabled as $name) {
+            $keys = explode('[', str_replace(']', '', $name));
+            if (count($keys) === 1) {
+                unset($fields[$keys[0]]);
+            } else {
+                unset($fields[$keys[0]][$keys[1]]);
+            }
+        }
+
+        return $fields;
+    }
+
+    /**
+     * The value of a field by the name it has in the page.
+     *
+     * @param array $fields The fields.
+     * @param string $name The name, as in title or slide_media[1].
+     * @return mixed Null when there is none.
+     */
+    private static function field(array $fields, string $name): mixed {
+        $keys = explode('[', str_replace(']', '', $name));
+
+        return count($keys) === 1 ? ($fields[$keys[0]] ?? null) : ($fields[$keys[0]][$keys[1]] ?? null);
+    }
+
+    /**
+     * Every field of the editor's form in a page, hidden ones included.
      *
      * @param string $html The page.
      * @return array Field name => value, without its buttons.

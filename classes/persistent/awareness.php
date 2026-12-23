@@ -154,6 +154,16 @@ class awareness extends persistent {
     }
 
     /**
+     * Whether a layout shows the slides, and so whether its editor does.
+     *
+     * @param string $template One of TEMPLATES.
+     * @return bool
+     */
+    public static function uses_slides(string $template): bool {
+        return $template === 'carousel';
+    }
+
+    /**
      * Whether a layout shows the uploaded image.
      *
      * The video and carousel layouts fill their media band from the video field and the slides,

@@ -1222,7 +1222,12 @@ class notice_form extends \core\form\persistent {
         $hide = ['hideif' => ['template', 'neq', 'carousel']];
         $options = [
             'slide_no' => $hide,
-            'slide_media' => ['type' => PARAM_ALPHA, 'default' => slide::MEDIA_IMAGE] + $hide,
+            /*
+             * No default of its own: core keeps one under the literal name of each row and reads it before
+             * the stored value, which get_default_data() gives as an array. A video would open as an image,
+             * and a save would then take its link away. The image is the first option, so an empty row has it.
+             */
+            'slide_media' => ['type' => PARAM_ALPHA] + $hide,
             'slide_image' => $hide,
             'slide_videourl' => ['type' => PARAM_URL] + $hide,
             // As typed, like the title; validate_slides() judges it.
@@ -1811,7 +1816,7 @@ class notice_form extends \core\form\persistent {
             /*
              * A stored slide opens on the medium it carries. get_mediatype() answers text for a
              * slide with neither, and the picker has no such choice — an empty slide is an image
-             * slide waiting for its image, which is what the default already is.
+             * slide waiting for its image, which is what a new row opens on.
              */
             $data->slide_media[$i] = $slide->get_mediatype() === slide::MEDIA_VIDEO
                 ? slide::MEDIA_VIDEO

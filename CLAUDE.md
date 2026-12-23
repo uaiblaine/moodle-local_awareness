@@ -278,7 +278,14 @@ Behat site fails every scenario on the same core locator and looks like your bug
 - **A save is tested with data the editor's form made**, through `tests/fixtures/editor_submission.php`
   (open, change, post), never with an object put together by hand: `get_data()` adds `id = 0` on a
   create, and with every suite building its own data no creation worked in the editor and all were green.
+  It posts what a browser does: `hideIf()` disables what it hides, so a hidden field is NOT posted, and
+  `get_data()` answers with its default. A save therefore reads nothing of a field its layout hides:
+  the slides outside the carousel and the background where the layout has none stay as stored.
   `notice_save_test::test_the_page_creates_and_updates_a_notice` runs the page itself.
+
+- **A repeated element gets no `'default'` when its value is stored**: core keeps that default under the
+  literal name (`slide_media[1]`) and reads it before the array `get_default_data()` gives, so the stored
+  value never opens. A stored video opened as an image, and pressing Save took its link.
 
 - **A deletion runs the other way** (`helper::purge_notice()`): the notice is withdrawn first, which is
   logged as a disable, and its row goes last, because everything else is found through it

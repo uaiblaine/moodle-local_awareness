@@ -76,15 +76,15 @@ final class notice_save {
      *
      * @param awareness $notice The stored notice, read under its lock.
      * @param \stdClass $data The notice's columns as submitted, the text as {@see self::stored_text()} gives it.
-     * @param \stdClass $rows The slide rows, as helper::slide_rows() read them.
+     * @param \stdClass|null $rows The slide rows, as helper::slide_rows() read them; null leaves the slides alone.
      */
     public function __construct(
         /** @var awareness The stored notice. */
         private readonly awareness $notice,
         /** @var \stdClass The notice's columns as submitted. */
         private readonly \stdClass $data,
-        /** @var \stdClass The slide rows. */
-        private readonly \stdClass $rows,
+        /** @var \stdClass|null The slide rows; null leaves the slides alone. */
+        private readonly ?\stdClass $rows,
     ) {
         $this->noticeid = (int) $notice->get('id');
     }
@@ -228,10 +228,17 @@ final class notice_save {
         try {
             $this->add_files('content');
             $this->add_files('bgimage');
+            /*
+             * Whether there is a background picture, never the draft area the form gives under that name. A
+             * layout without one hides the field, the browser posts nothing, and the notice keeps what it has.
+             */
+            unset($this->data->bgimage);
             if (isset($this->drafts['bgimage'])) {
                 $this->data->bgimage = self::accepted_files('bgimage', $this->drafts['bgimage']) === [] ? 0 : 1;
             }
-            $this->prepare_slides();
+            if ($this->rows !== null) {
+                $this->prepare_slides();
+            }
 
             $transaction = $DB->start_delegated_transaction();
             try {
@@ -392,7 +399,7 @@ final class notice_save {
         $indexes = array_keys($captions + $links + $drafts);
         sort($indexes);
         foreach ($indexes as $i) {
-            // The form refuses a caption this would change, but not on the rows a layout other than the carousel hides.
+            // The form refuses a caption this would change; a caller without one is given what core keeps.
             $caption = trim(clean_param((string) ($captions[$i] ?? ''), PARAM_TEXT));
             $link = trim((string) ($links[$i] ?? ''));
             $draftid = (int) ($drafts[$i] ?? 0);
@@ -455,6 +462,19 @@ final class notice_save {
             $this->data->content = $this->tag_links($this->data->content);
         }
 
+        if ($this->rows !== null) {
+            $this->switch_slides();
+        }
+        $this->switch_files();
+        awareness::update_notice_data($this->notice, $this->data);
+    }
+
+    /**
+     * Make the slides to show the notice's, in their order, and park the ones it had and has no more.
+     *
+     * @return void
+     */
+    private function switch_slides(): void {
         $order = 0;
         foreach ($this->shown as ['slide' => $slide, 'values' => $values]) {
             $slide->set_many($values + ['noticeid' => $this->noticeid, 'sortorder' => $order++]);
@@ -466,9 +486,6 @@ final class notice_save {
                 $slide->update();
             }
         }
-
-        $this->switch_files();
-        awareness::update_notice_data($this->notice, $this->data);
     }
 
     /**
