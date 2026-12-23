@@ -21,6 +21,7 @@ use local_awareness\local\group_scope;
 use local_awareness\local\page_probe;
 use local_awareness\local\plaintext;
 use local_awareness\local\role_scope;
+use local_awareness\local\unoffered_values;
 use local_awareness\local\window;
 use local_awareness\persistent\awareness;
 use local_awareness\persistent\noticelink;
@@ -52,6 +53,9 @@ require_once($CFG->libdir . '/filelib.php');
 class helper {
     /** @var int Longest criteria list a single estimate statement will carry. */
     public const CRITERIA_LIST_MAX = 500;
+
+    /** @var int Seconds a save waits for another save of the same notice. */
+    private const SAVE_LOCK_TIMEOUT = 5;
 
     /**
      * The capability that grants each authoring verb, under each scope.
@@ -141,6 +145,10 @@ class helper {
     /**
      * Update existing notice.
      *
+     * Held under a lock for this notice, with the row read again inside it: the audience rule the
+     * submission is compared with ({@see unoffered_values}) is the one stored now, not the one the
+     * caller loaded, and no other save can change it before this one is written.
+     *
      * @param awareness $awareness site notice persistent
      * @param \stdClass $data form data
      * @return string The audience-estimate state the notice was left in — see
@@ -151,11 +159,35 @@ class helper {
      * @throws \dml_exception
      * @throws \required_capability_exception
      * @throws \invalid_parameter_exception When a value names something that does not exist, or is forbidden or
-     *                                      outside the notice's scope, or the rows list a stored slide twice.
+     *                                      outside the notice's scope, when the notice names one the author is not
+     *                                      offered and its removal is not confirmed, or the rows list a stored slide twice.
+     * @throws \moodle_exception When another save of the same notice does not end in time.
      */
     public static function update_notice(awareness $awareness, \stdClass $data): string {
         $scope = author_scope::of($awareness);
         self::require_author($scope, 'manage');
+
+        $lock = \core\lock\lock_config::get_lock_factory('local_awareness_notice')
+            ->get_lock('notice' . (int) $awareness->get('id'), self::SAVE_LOCK_TIMEOUT);
+        if (!$lock) {
+            throw new \moodle_exception('locktimeout');
+        }
+        try {
+            return self::update_locked_notice($awareness->read(), $data, $scope);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * The update itself, for {@see self::update_notice()}, which holds the notice's lock.
+     *
+     * @param awareness $awareness The notice, as the database has it now.
+     * @param \stdClass $data The form data.
+     * @param author_scope $scope The notice's own scope, already gated.
+     * @return string The audience-estimate state the notice was left in.
+     */
+    private static function update_locked_notice(awareness $awareness, \stdClass $data, author_scope $scope): string {
         self::require_group_reach($awareness);
 
         /*
@@ -166,7 +198,7 @@ class helper {
             return \local_awareness\audience\notice_audience::STATE_NONE;
         }
 
-        self::apply_author_scope($data, $scope);
+        self::apply_author_scope($data, $scope, $awareness);
         /*
          * Ownership is immutable and pinned rather than trusted: sanitise_data() keeps any key that
          * is a property, so a submitted courseid would re-home the notice under a capability check
@@ -212,15 +244,17 @@ class helper {
      * Refused rather than repaired: notice_form::extra_validation() has already shown the author
      * every problem, so a value that still arrives here bypassed the form, and gets an error rather
      * than a notice quietly different from the one requested. Cohorts are the exception, narrowed
-     * silently by the scope itself.
+     * silently by the scope itself. On an update, what the stored notice names and the submission
+     * would lose is asked of {@see unoffered_values} here too.
      *
      * @param \stdClass $data Form data, modified in place: the filter fields leave it and
      *                        filtervalues, cohorts and reqcourse arrive as the scope left them.
      * @param author_scope $scope Who the notice is being written as.
+     * @param awareness|null $stored The notice being updated, as the database has it; null for a new one.
      * @throws \invalid_parameter_exception When a value names something that does not exist or
-     *                                      lies outside the scope.
+     *                                      lies outside the scope, or a stored one would be lost.
      */
-    private static function apply_author_scope(\stdClass $data, author_scope $scope): void {
+    private static function apply_author_scope(\stdClass $data, author_scope $scope, ?awareness $stored = null): void {
         $raw = [];
         foreach (array_keys(author_scope::RULES) as $field) {
             if (isset($data->$field)) {
@@ -237,6 +271,12 @@ class helper {
         $criteria = $result->criteria();
         if ($scope->addresses_unreachable_groups($criteria)) {
             throw new \invalid_parameter_exception('Refused by the author scope: filter_groups');
+        }
+        $refusals = $stored === null ? [] : unoffered_values::refusals($stored, $scope, $criteria, (array) $data);
+        if ($refusals !== []) {
+            throw new \invalid_parameter_exception(
+                'Refused, the stored rule names a value the author was not offered: ' . implode(', ', array_keys($refusals))
+            );
         }
 
         $filterfields = [
