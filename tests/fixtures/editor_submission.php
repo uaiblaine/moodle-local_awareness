@@ -84,6 +84,31 @@ trait editor_submission {
     }
 
     /**
+     * Press a button of the editor that saves nothing, such as the Delete of a slide's row.
+     *
+     * @param string $button The button's name, as in slide_delete[0].
+     * @param array $fields The fields of the page it is on.
+     * @param awareness|null $notice The notice edited, or null for a new one.
+     * @param author_scope|null $scope The scope; the notice's own, or the site, when not given.
+     * @return array Every field of the page that comes back.
+     */
+    protected function press_button(
+        string $button,
+        array $fields,
+        ?awareness $notice = null,
+        ?author_scope $scope = null
+    ): array {
+        parse_str(rawurlencode($button) . '=Pressed', $press);
+        notice_form::mock_submit(array_replace_recursive($this->enabled_fields($fields, $notice, $scope), $press));
+        $_REQUEST = $_POST;
+        $form = new notice_form(null, $this->editor_customdata($notice, $scope));
+        $mform = (new \ReflectionProperty(\moodleform::class, '_form'))->getValue($form);
+        $this->assertContains($button, $mform->_noSubmitButtons, "{$button} would save the form");
+
+        return $this->fields_of($form->render());
+    }
+
+    /**
      * The fields a browser posts of those in the page: the ones the form's own hideIf() rules leave enabled.
      *
      * Core's form.js disables what it hides, and a disabled field is not posted. The rules are read from the

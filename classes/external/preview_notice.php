@@ -197,7 +197,7 @@ class preview_notice extends external_api {
     /**
      * The slide rows as the carousel would show them, from drafts rather than saved files.
      *
-     * The same rules as the save path: an image wins over a link, a row with nothing on it is not
+     * The same rules as a stored slide's: a link wins over an image, a row with nothing on it is not
      * a slide.
      *
      * @param array $rows The submitted rows.
@@ -211,10 +211,10 @@ class preview_notice extends external_api {
             $caption = plaintext::format((string) $row['caption'], $context);
             $url = self::draft_file_url((int) $row['imagedraftid']);
             $link = trim((string) $row['videourl']);
-            if ($url !== '') {
-                $slides[] = ['type' => 'image', 'html' => helper::render_image_slide($url, $caption), 'caption' => $caption];
-            } else if ($link !== '') {
+            if ($link !== '') {
                 $slides[] = ['type' => 'video', 'html' => helper::render_media_link($link), 'caption' => $caption];
+            } else if ($url !== '') {
+                $slides[] = ['type' => 'image', 'html' => helper::render_image_slide($url, $caption), 'caption' => $caption];
             } else if ($caption !== '') {
                 $slides[] = ['type' => 'text', 'html' => '', 'caption' => $caption];
             }

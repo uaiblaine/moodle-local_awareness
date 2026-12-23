@@ -77,6 +77,7 @@ final class notice_save {
      * @param awareness $notice The stored notice, read under its lock.
      * @param \stdClass $data The notice's columns as submitted, the text as {@see self::stored_text()} gives it.
      * @param \stdClass|null $rows The slide rows, as helper::slide_rows() read them; null leaves the slides alone.
+     * @param int[] $removed The slides to take out when there are no rows to tell it.
      */
     public function __construct(
         /** @var awareness The stored notice. */
@@ -85,6 +86,8 @@ final class notice_save {
         private readonly \stdClass $data,
         /** @var \stdClass|null The slide rows; null leaves the slides alone. */
         private readonly ?\stdClass $rows,
+        /** @var int[] The slides to take out when there are no rows. */
+        private readonly array $removed = [],
     ) {
         $this->noticeid = (int) $notice->get('id');
     }
@@ -462,15 +465,16 @@ final class notice_save {
             $this->data->content = $this->tag_links($this->data->content);
         }
 
-        if ($this->rows !== null) {
-            $this->switch_slides();
-        }
+        $this->switch_slides();
         $this->switch_files();
         awareness::update_notice_data($this->notice, $this->data);
     }
 
     /**
      * Make the slides to show the notice's, in their order, and park the ones it had and has no more.
+     *
+     * Without rows every slide stays but the ones named as removed. Either way what is parked is looked for
+     * among the notice's own slides, never by an id from outside.
      *
      * @return void
      */
@@ -481,7 +485,9 @@ final class notice_save {
             $slide->update();
         }
         foreach (slide::for_notice($this->noticeid) as $slide) {
-            if (!isset($this->shown[(int) $slide->get('id')])) {
+            $id = (int) $slide->get('id');
+            $goes = $this->rows === null ? in_array($id, $this->removed, true) : !isset($this->shown[$id]);
+            if ($goes) {
                 $slide->set('noticeid', -$this->noticeid);
                 $slide->update();
             }

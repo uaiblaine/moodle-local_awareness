@@ -103,7 +103,8 @@ const value = (selector) => {
  * The slide rows as the form holds them, in order.
  *
  * Each row is found from its file picker's hidden input, whose name carries the row index; the
- * link and the caption of the same row are read by that index.
+ * medium, the link and the caption of the same row are read by that index. Only the medium the
+ * author chose is sent: the control it hides keeps what was in it, and the save does not read it.
  *
  * @returns {Array} Rows of {imagedraftid, videourl, caption}.
  */
@@ -115,9 +116,10 @@ const readSlides = () => {
             return;
         }
         const index = match[1];
+        const isvideo = value(`[name="slide_media[${index}]"]`) === 'video';
         rows.push({
-            imagedraftid: parseInt(input.value, 10) || 0,
-            videourl: value(`[name="slide_videourl[${index}]"]`),
+            imagedraftid: isvideo ? 0 : (parseInt(input.value, 10) || 0),
+            videourl: isvideo ? value(`[name="slide_videourl[${index}]"]`) : '',
             caption: value(`[name="slide_caption[${index}]"]`),
         });
     });

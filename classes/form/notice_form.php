@@ -62,7 +62,8 @@ class notice_form extends \core\form\persistent {
         // The layout picker's group names, and the repeated slide rows: none is a column.
         'templategroup', 'positiongroup', 'position_note', 'slide_media',
         'slide_no', 'slide_image', 'slide_videourl', 'slide_caption',
-        'slide_id', 'slide_repeats', 'slide_add', 'slide_delete', 'slide_delete-hidden', 'slide_moveup', 'slide_movedown',
+        'slide_id', 'slide_removed',
+        'slide_repeats', 'slide_add', 'slide_delete', 'slide_delete-hidden', 'slide_moveup', 'slide_movedown',
         // The insistence and perpetual fields stand for stored columns: helper::sanitise_data() maps insistence to
         // reqack and outsideclick, and editnotice.php maps perpetual to timestart and timeend. Neither is a
         // property, so from_record() would drop them anyway; listing them records that they are form-only.
@@ -1250,6 +1251,7 @@ class notice_form extends \core\form\persistent {
             true,
             'slide_delete'
         );
+        $this->carry_removed_slides($mform, $repeats);
 
         /*
          * The rows on screen, in the order they are shown. Asked of the form rather than worked
@@ -1281,6 +1283,31 @@ class notice_form extends \core\form\persistent {
             $mform->removeElement('slide_add');
         } else {
             $mform->hideIf('slide_add', 'template', 'neq', 'carousel');
+        }
+    }
+
+    /**
+     * Keep the id of every slide whose row was removed, for the save to know what the author took out.
+     *
+     * Core drops the whole row after a press on Delete, its hidden id included. Under the carousel the save
+     * sees the slide is not among the rows; a layout that hides the rows posts none, and there only these
+     * ids tell a slide taken out from one the author could not see. Not hidden by the layout, therefore.
+     *
+     * @param \MoodleQuickForm $mform The form.
+     * @param int $repeats How many rows the form has, removed ones included.
+     * @return void
+     */
+    private function carry_removed_slides(\MoodleQuickForm $mform, int $repeats): void {
+        for ($i = 0; $i < $repeats; $i++) {
+            $removed = $this->optional_param("slide_delete[{$i}]", '', PARAM_RAW)
+                || $this->optional_param("slide_delete-hidden[{$i}]", '', PARAM_RAW);
+            // The press posts the row's own id; every later post, the one kept here.
+            $id = $this->optional_param("slide_removed[{$i}]", 0, PARAM_INT)
+                ?: $this->optional_param("slide_id[{$i}]", 0, PARAM_INT);
+            if ($removed && $id > 0) {
+                $mform->addElement('hidden', "slide_removed[{$i}]", $id);
+                $mform->setType("slide_removed[{$i}]", PARAM_INT);
+            }
         }
     }
 

@@ -279,4 +279,18 @@ final class editor_js_contract_test extends \advanced_testcase {
         $this->assertSame([], $missing, 'these modules ship without the licence header');
         $this->assertSame([], $untagged, 'these modules lack @module, a dated @copyright or @license, or name an address');
     }
+
+    /**
+     * The preview is sent the medium the author chose for a slide, as the save reads it.
+     *
+     * The control the choice hides keeps its value, so a slide switched to a video still has its picture in
+     * the page.
+     */
+    public function test_the_preview_reads_the_medium_chosen_for_a_slide(): void {
+        $source = $this->read('amd/src/editor_preview.js');
+        $this->assertStringContainsString('slide_media[${index}]', $source);
+        $this->assertMatchesRegularExpression('/imagedraftid: isvideo \? 0 : /', $source);
+        $this->assertMatchesRegularExpression('/videourl: isvideo \? value\(.+\) : \'\',/', $source);
+        $this->assertStringContainsString('slide_media[', $this->read('amd/build/editor_preview.min.js'), 'rebuild the module');
+    }
 }

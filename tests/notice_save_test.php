@@ -574,6 +574,102 @@ final class notice_save_test extends \advanced_testcase {
     }
 
     /**
+     * A slide taken out before the author leaves the carousel does not come back, and nothing else goes with it.
+     */
+    public function test_a_slide_removed_before_the_layout_changed_is_removed(): void {
+        // A save rolls its own transaction back, which the one PHPUnit resets with cannot hold.
+        $this->preventResetByRollback();
+        $notice = $this->stored();
+        $id = (int) $notice->get('id');
+        $captions = static fn(): array => array_map(
+            static fn(slide $slide): ?string => $slide->get('caption'),
+            slide::for_notice($id)
+        );
+
+        $fields = $this->press_button('slide_delete[0]', $this->open_editor($notice), $notice);
+        $this->assertArrayNotHasKey(0, $fields['slide_id'], 'precondition: the row is gone from the page');
+        $fields['template'] = 'classic';
+        $data = $this->post_editor($fields, $notice);
+        $stopped = failing_database::stops('update', 'local_awareness', fn() => helper::update_notice($notice, clone $data));
+        $this->assertTrue($stopped, 'nothing stopped it');
+        $this->assertSame(['Old one', 'Old two'], $captions(), 'a slide went and the notice did not change');
+
+        $notice->read();
+        $this->post_editor($fields, $notice);
+        helper::update_notice($notice, $data);
+        $this->assertSame('classic', (new awareness($id))->get('template'));
+        $this->assertSame(['Old two'], $captions(), 'the slide the author removed is still there');
+        $this->assertNotContains('slide.png', $this->stored_rows()['files'], 'and so is its picture');
+
+        // Two presses, one after the other, and the first is still remembered.
+        $notice->read();
+        $fields = $this->open_editor($notice);
+        $fields['template'] = 'carousel';
+        $fields['slide_caption'][1] = 'Another';
+        helper::update_notice($notice, $this->post_editor($fields, $notice));
+        $this->assertSame(['Old two', 'Another'], $captions());
+        $fields = $this->press_button('slide_delete[0]', $this->open_editor($notice), $notice);
+        $fields = $this->press_button('slide_delete[1]', $fields, $notice);
+        $fields['template'] = 'classic';
+        helper::update_notice($notice, $this->post_editor($fields, $notice));
+        $this->assertSame([], $captions());
+        $this->assertSame(0, $this->stored_rows()['local_awareness_slides']);
+    }
+
+    /**
+     * The ids of removed slides choose among the notice's own slides, whatever is posted as one.
+     */
+    public function test_the_ids_of_removed_slides_reach_no_other_notice(): void {
+        $other = $this->stored();
+        $others = array_map(static fn(slide $slide): int => (int) $slide->get('id'), slide::for_notice((int) $other->get('id')));
+        helper::create_new_notice($this->submission('Mine', []));
+        $notice = awareness::get_record(['title' => 'Mine']);
+        $id = (int) $notice->get('id');
+        $mine = array_map(static fn(slide $slide): int => (int) $slide->get('id'), slide::for_notice($id));
+
+        // Through the form: a row that says it is removed, under the id of another notice's slide.
+        $fields = $this->press_button('slide_delete[0]', $this->open_editor($notice), $notice);
+        $this->assertSame((string) $mine[0], $fields['slide_removed'][0], 'precondition: the page keeps the id');
+        $fields['slide_removed'][0] = $others[0];
+        $fields['template'] = 'classic';
+        helper::update_notice($notice, $this->post_editor($fields, $notice));
+
+        // And from a caller with no form: another's, none, no number, a list, and one of its own twice.
+        $data = $this->post_editor($this->open_editor($notice), $notice);
+        $data->slide_removed = [$others[1], 0, -$mine[0], 'all', [$mine[0]], $mine[1], $mine[1]];
+        helper::update_notice($notice, $data);
+
+        $ids = static fn(int $noticeid): array => array_map(
+            static fn(slide $slide): int => (int) $slide->get('id'),
+            slide::for_notice($noticeid)
+        );
+        $this->assertSame($others, $ids((int) $other->get('id')), 'a slide of another notice went');
+        $this->assertSame([$mine[0]], $ids($id), 'only the slide of its own that was named goes');
+    }
+
+    /**
+     * A slide an earlier version left with a picture and a link is the video its author chose last, everywhere.
+     */
+    public function test_a_slide_with_both_media_is_its_video(): void {
+        global $DB;
+
+        $notice = $this->stored();
+        $id = (int) $notice->get('id');
+        $link = 'https://example.com/v.mp4';
+        $DB->set_field('local_awareness_slides', 'videourl', $link, ['id' => slide::for_notice($id)[0]->get('id')]);
+        $this->assertNotNull(slide::for_notice($id)[0]->get_image(), 'precondition: it has the picture too');
+
+        $shown = external\render_notice::execute($id)['slides'];
+        $this->assertSame('video', $shown[0]['type']);
+        $this->assertStringContainsString($link, $shown[0]['html']);
+        $this->assertSame(slide::MEDIA_VIDEO, $this->open_editor(new awareness($id))['slide_media'][0]);
+
+        $this->save_untouched($id);
+        $slide = slide::for_notice($id)[0];
+        $this->assertSame([$link, 'Old one', null], [$slide->get('videourl'), $slide->get('caption'), $slide->get_image()]);
+    }
+
+    /**
      * Post the editor to editnotice.php, which must save and redirect.
      *
      * @param array $get The address's parameters.
