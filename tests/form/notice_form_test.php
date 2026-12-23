@@ -899,4 +899,69 @@ final class notice_form_test extends \advanced_testcase {
         $this->assertStringNotContainsString('&amp;', $rules);
         $this->assertStringContainsString('Arts / Year 1', $rules);
     }
+
+    /**
+     * What the form does with a submission: the title it would save, and what it says on the title.
+     *
+     * @param string $title The title as typed.
+     * @return array The title saved or null, its error or null, the value shown again, and every error of the form.
+     */
+    private function submit_title(string $title): array {
+        global $PAGE;
+
+        $PAGE->set_url('/local/awareness/editnotice.php');
+        notice_form::mock_submit([
+            'title' => $title,
+            'content' => ['text' => '<p>Read it.</p>', 'format' => FORMAT_HTML, 'itemid' => file_get_unused_draft_itemid()],
+            'template' => 'classic',
+            'positiongroup' => ['position' => 'center'],
+            'position' => 'center',
+            'perpetual' => 1,
+            'reqcourse' => 0,
+        ]);
+        $form = new notice_form(null, ['persistent' => null, 'id' => 0]);
+        $data = $form->get_data();
+        $mform = (new \ReflectionProperty(\moodleform::class, '_form'))->getValue($form);
+
+        return [
+            $data === null ? null : $data->title,
+            $mform->getElementError('title') ?: null,
+            (string) $mform->getElement('title')->getValue(),
+            array_map('strval', $mform->_errors),
+        ];
+    }
+
+    /**
+     * A title Moodle would cut short is refused with the reason, and shown again as it was typed.
+     *
+     * Everything from a "<" joined to the next character reads as a tag: cleaned on the way in, the
+     * title lost its end, and the error, when there was one, was about the space left behind.
+     *
+     * @return void
+     */
+    public function test_a_title_that_would_lose_its_end_is_refused_with_the_reason(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $reason = get_string('notice:text:tag', 'local_awareness');
+
+        foreach (['Labs with <5 places', 'Labs<5', 'Labs <b>today</b>'] as $title) {
+            [$saved, $error, $shown] = $this->submit_title($title);
+            $this->assertNull($saved, "{$title} was saved");
+            $this->assertSame($reason, $error);
+            $this->assertSame($title, $shown, 'the author lost what they typed');
+        }
+
+        // The controls: the way out the message gives, a multilang title, and spaces nobody sees.
+        $multilang = '<span lang="en" class="multilang">Labs</span><span lang="pt_br" class="multilang">Aulas</span>';
+        foreach (['Labs with < 5 places', 'R&D > 5', $multilang] as $title) {
+            [$saved, $error, , $errors] = $this->submit_title($title);
+            $this->assertNull($error, $title);
+            $this->assertSame($title, $saved, json_encode($errors));
+        }
+        $this->assertSame('Labs', $this->submit_title(' Labs ')[0], 'a space at the end refused the save');
+
+        [$saved, $error] = $this->submit_title('   ');
+        $this->assertNull($saved, 'a notice with no title was saved');
+        $this->assertSame(get_string('required'), $error);
+    }
 }

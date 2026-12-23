@@ -1468,6 +1468,37 @@
     border-radius: 0.5rem;
 }
 
+/* ---- A course page on a phone. Under 576px Boost makes every dialogue of a course page as tall as
+   the screen, for its activity chooser: .path-course-view .modal-dialog.modal-lg (0,3,0) and
+   .path-course-view .modal-content (0,2,0), compiled after this sheet. These rules outrank them, and
+   give back what the notice has on any other page: the content's own height, core's margin, the
+   height .modal-dialog-scrollable leaves inside it (what a long text scrolls in) and the margins of
+   the edge placements below. The full screen layout is as tall as the screen by its own
+   rules. modal_contract_test pins it. ---- */
+.local-awareness-notice.modal-dialog > .modal-content {
+    height: auto;
+}
+
+@media (max-width: 575.98px) {
+    .local-awareness-notice.modal-dialog.modal-lg:not(.local-awareness-tpl-fullscreen) {
+        height: calc(100% - var(--bs-modal-margin, 0.5rem) * 2);
+        margin: var(--bs-modal-margin, 0.5rem);
+        overflow-y: visible;
+    }
+
+    .local-awareness-notice.modal-dialog.modal-lg.local-awareness-pos-top-start,
+    .local-awareness-notice.modal-dialog.modal-lg.local-awareness-pos-bottom-start {
+        margin-inline-start: 1rem;
+        margin-inline-end: auto;
+    }
+
+    .local-awareness-notice.modal-dialog.modal-lg.local-awareness-pos-top-end,
+    .local-awareness-notice.modal-dialog.modal-lg.local-awareness-pos-bottom-end {
+        margin-inline-start: auto;
+        margin-inline-end: 1rem;
+    }
+}
+
 /* ---- The author's width, from the breakpoint where Bootstrap centres the dialog. setModalSize()
    in modal_notice.js puts the class and the property on it; the rem keeps it off the edges. ---- */
 @media (min-width: 576px) {

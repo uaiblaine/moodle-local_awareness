@@ -121,7 +121,8 @@ class notice_form extends \core\form\persistent {
         $mform->setExpanded('header_content', true);
 
         $mform->addElement('text', 'title', get_string('notice:title', 'local_awareness'));
-        $mform->setType('title', PARAM_TEXT);
+        // Shown again as typed when it is refused: extra_validation() accepts only what PARAM_TEXT leaves whole.
+        $mform->setType('title', PARAM_RAW_TRIMMED);
         $mform->addRule('title', get_string('required'), 'required', null, 'client');
 
         $mform->addElement(
@@ -872,7 +873,26 @@ class notice_form extends \core\form\persistent {
             $extra['filter_groups'] = get_string('scope:problem:filter_groups:own', 'local_awareness');
         }
 
+        $problem = self::text_problem((string) ($data->title ?? ''));
+        if ($problem !== null) {
+            $extra['title'] = $problem;
+        }
+
         return $extra + $this->validate_window($data) + $this->validate_layout($data);
+    }
+
+    /**
+     * What is wrong with a one-line text, or null when nothing is.
+     *
+     * PARAM_TEXT keeps the multilang tags and removes every other one, and it reads any "<" joined to
+     * the next character as a tag, up to the end of the text when nothing closes it. Refused rather
+     * than cleaned, so that the author does not lose words without being told.
+     *
+     * @param string $text The submitted text.
+     * @return string|null The message to show, or null.
+     */
+    private static function text_problem(string $text): ?string {
+        return clean_param($text, PARAM_TEXT) === $text ? null : get_string('notice:text:tag', 'local_awareness');
     }
 
     /**
@@ -1049,6 +1069,10 @@ class notice_form extends \core\form\persistent {
         sort($indexes);
         foreach ($indexes as $i) {
             $caption = trim((string) ($captions[$i] ?? ''));
+            $problem = self::text_problem($caption);
+            if ($problem !== null) {
+                $extra["slide_caption[{$i}]"] = $problem;
+            }
             /*
              * The slide shows one medium, and the form asks which. hideIf hides the other control
              * without stopping its value, so a link typed before switching to Image still arrives —
@@ -1170,7 +1194,8 @@ class notice_form extends \core\form\persistent {
             'slide_media' => ['type' => PARAM_ALPHA, 'default' => slide::MEDIA_IMAGE] + $hide,
             'slide_image' => $hide,
             'slide_videourl' => ['type' => PARAM_URL] + $hide,
-            'slide_caption' => ['type' => PARAM_TEXT] + $hide,
+            // As typed, like the title; validate_slides() judges it.
+            'slide_caption' => ['type' => PARAM_RAW_TRIMMED] + $hide,
             'slide_id' => ['type' => PARAM_INT],
         ];
         /*
@@ -1274,7 +1299,7 @@ class notice_form extends \core\form\persistent {
             'slide_media' => [PARAM_ALPHA, slide::MEDIA_IMAGE],
             'slide_image' => [PARAM_INT, 0],
             'slide_videourl' => [PARAM_URL, ''],
-            'slide_caption' => [PARAM_TEXT, ''],
+            'slide_caption' => [PARAM_RAW_TRIMMED, ''],
             'slide_id' => [PARAM_INT, 0],
         ];
         foreach ($fields as $field => [$type, $default]) {
