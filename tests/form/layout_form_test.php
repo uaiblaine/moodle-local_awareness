@@ -391,6 +391,37 @@ final class layout_form_test extends \advanced_testcase {
     }
 
     /**
+     * A slide's caption Moodle would cut short is refused on its row, as a title is.
+     *
+     * The rows a layout other than the carousel hides are not judged: nobody could correct them there.
+     */
+    public function test_a_caption_that_would_lose_its_end_is_refused_on_its_row(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $payload = [
+            'slide_media' => [slide::MEDIA_IMAGE, slide::MEDIA_IMAGE],
+            'slide_caption' => ['Rooms with < 5 places', 'Rooms with <5 places'],
+            'slide_videourl' => ['', ''],
+            'slide_image' => [0, 0],
+            'slide_id' => [0, 0],
+        ];
+
+        $errors = $this->validate($this->form(), ['template' => 'carousel'] + $payload);
+        $this->assertSame(get_string('notice:text:tag', 'local_awareness'), $errors['slide_caption[1]'] ?? null);
+        $this->assertArrayNotHasKey('slide_caption[0]', $errors, 'a caption that keeps its end was refused');
+
+        $errors = $this->validate($this->form(), ['template' => 'classic'] + $payload);
+        $this->assertArrayNotHasKey('slide_caption[1]', $errors, 'a hidden row stops the save');
+
+        // The hidden row is stored clean, as before, rather than ending the save with an exception.
+        $notice = new awareness(0, (object) ['title' => 'Policy update', 'content' => '<p>Read it.</p>']);
+        $notice->create();
+        helper::process_slides($notice, helper::slide_rows((object) $payload));
+        $captions = array_map(fn(slide $slide): string => $slide->get('caption'), slide::for_notice((int) $notice->get('id')));
+        $this->assertSame(['Rooms with < 5 places', 'Rooms with'], $captions);
+    }
+
+    /**
      * Saving writes the slides in order with their files, and a later save without a row deletes it.
      */
     public function test_saving_reconciles_the_slides_with_the_rows_submitted(): void {

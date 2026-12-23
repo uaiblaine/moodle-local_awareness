@@ -313,6 +313,20 @@ final class slide_reorder_test extends \advanced_testcase {
     }
 
     /**
+     * A move carries a caption as it was typed: what a save would refuse is not cut off by the press before it.
+     */
+    public function test_a_move_carries_the_caption_as_typed(): void {
+        $this->resetAfterTest();
+        [$notice, $slides] = $this->carousel();
+
+        $typed = ['slide_caption' => ['Lab', 'Rooms <5 places', 'Words']];
+        $xpath = $this->render($this->submit($notice, $slides, ['slide_movedown' => [1 => 'Move down']], [], $typed));
+
+        $this->assertSame('Words', $this->value($xpath, 'slide_caption[1]'));
+        $this->assertSame('Rooms <5 places', $this->value($xpath, 'slide_caption[2]'));
+    }
+
+    /**
      * The first slide cannot move up and the last cannot move down: the press changes nothing.
      *
      * The button is still registered as no-submit — the control that the press reaches the form.

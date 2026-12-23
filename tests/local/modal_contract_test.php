@@ -313,6 +313,55 @@ final class modal_contract_test extends \basic_testcase {
     }
 
     /**
+     * On a phone, a notice on a course page keeps the shape it has on every other page.
+     *
+     * Boost makes every dialogue of a course page as tall as the screen under 576px, for its activity
+     * chooser: `.path-course-view .modal-dialog.modal-lg` (three classes) and `.path-course-view
+     * .modal-content` (two). It is compiled after this sheet, so each answer needs one class more.
+     * The placements against an edge set a margin core's rule takes away too, so each is said again.
+     *
+     * @return void
+     */
+    public function test_a_course_page_does_not_stretch_a_notice_on_a_phone(): void {
+        $css = preg_replace('~/\*.*?\*/~s', '', $this->read('styles.css'));
+
+        $this->assertMatchesRegularExpression(
+            '/^\.local-awareness-notice\.modal-dialog > \.modal-content \{\s*height: auto;\s*\}/m',
+            $css,
+            'the content box is stretched to the screen'
+        );
+        // The full screen layout is the one that means it, and its own rule comes later.
+        $this->assertGreaterThan(
+            strpos($css, '.local-awareness-notice.modal-dialog > .modal-content {'),
+            strpos($css, '.local-awareness-notice.local-awareness-tpl-fullscreen > .modal-content {')
+        );
+
+        $this->assertSame(1, preg_match('/@media \(max-width: 575\.98px\) \{(.*?\})\s*\}/s', $css, $phone));
+        $large = '.local-awareness-notice.modal-dialog.modal-lg';
+        $this->assertMatchesRegularExpression(
+            '/' . preg_quote($large . ':not(.local-awareness-tpl-fullscreen)', '/')
+                . ' \{\s*height: calc\(100% - var\(--bs-modal-margin, 0\.5rem\) \* 2\);'
+                . '\s*margin: var\(--bs-modal-margin, 0\.5rem\);\s*overflow-y: visible;\s*\}/',
+            $phone[1],
+            'the dialogue is stretched to the screen, or against its edges'
+        );
+        $checked = 0;
+        foreach (['top-start', 'top-end', 'bottom-start', 'bottom-end'] as $position) {
+            $class = '.local-awareness-pos-' . $position;
+            foreach (['margin-inline-start', 'margin-inline-end'] as $side) {
+                $rule = '[^{}]*\{[^{}]*' . $side . ': ([^;]+);';
+                $own = '/\.local-awareness-notice' . preg_quote($class, '/') . '(?=[,\s])' . $rule . '/';
+                $here = '/' . preg_quote($large . $class, '/') . '(?=[,\s])' . $rule . '/';
+                $this->assertSame(1, preg_match($own, $css, $wanted), "{$position} no longer sets {$side}");
+                $this->assertSame(1, preg_match($here, $phone[1], $said), "{$position} loses its {$side} on a course page");
+                $this->assertSame($wanted[1], $said[1]);
+                $checked++;
+            }
+        }
+        $this->assertSame(8, $checked);
+    }
+
+    /**
      * Neither language pack claims that acknowledgement logs the reader out.
      *
      * Acknowledgement records the reader's consent and nothing else: the plugin never ends a
