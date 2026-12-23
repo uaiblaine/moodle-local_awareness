@@ -1,1 +1,1 @@
-s/if \(author_scope::of\(\$notice\)->is_site\(\)\) \{\n            return false;/if (false) {\n            return false;/;
+s/(function preview_in_needs_cleaning.*?)if \(\$scope->is_site\(\)\)/$1if (false)/s

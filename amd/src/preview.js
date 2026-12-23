@@ -42,13 +42,21 @@ const SERVICES = {
 
 const BOUND = 'laPreviewBound';
 
+/** Whether a dialogue is on its way: a second click before it shows would open a second one over it. */
+let opening = false;
+
 /**
  * Open the dialogue on one saved notice.
  *
  * @param {HTMLElement} link The row's preview link, carrying data-noticeid.
- * @returns {Promise} Resolves once the dialogue is showing.
+ * @returns {Promise} Resolves once the dialogue is showing, or at once while another is on its way.
  */
 const openPreview = async(link) => {
+    if (opening) {
+        return;
+    }
+    opening = true;
+    link.setAttribute('aria-busy', 'true');
     const pending = new Pending('local_awareness/preview:open');
 
     try {
@@ -77,6 +85,8 @@ const openPreview = async(link) => {
         modal.setAnimation(payload.animation);
         dialog.focus();
     } finally {
+        opening = false;
+        link.removeAttribute('aria-busy');
         pending.resolve();
     }
 };

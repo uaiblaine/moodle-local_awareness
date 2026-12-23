@@ -1072,4 +1072,136 @@ final class notice_external_test extends \advanced_testcase {
             'a replaced session could still write without a fresh delivery'
         );
     }
+
+    /**
+     * What staff do in a "Log in as" session is not recorded as the borrowed account's own.
+     *
+     * The session behaves as it did for the reader, so the dialogue closes and stays closed in it,
+     * and nothing is stored: no acknowledgement, no last view, no click and no event in the
+     * reader's name. The reader's own session afterwards is the control, on the same notice.
+     */
+    public function test_a_login_as_session_records_nothing_for_the_reader(): void {
+        global $DB;
+
+        $reader = $this->getDataGenerator()->create_user();
+        $notice = $this->create_notice();
+        $id = (int) $notice->get('id');
+        $link = noticelink::create_new_link((object) [
+            'noticeid' => $id,
+            'text' => 'the policy',
+            'link' => 'https://example.com/policy',
+        ]);
+        $tables = ['local_awareness_ack', 'local_awareness_lastview', 'local_awareness_hlinks_his'];
+        $rows = static fn(): array => array_map(static fn(string $table): int => $DB->count_records($table), $tables);
+        $ours = static fn(\core\event\base $event): bool => $event->component === 'local_awareness';
+
+        $this->setAdminUser();
+        \core\session\manager::loginas((int) $reader->id, \context_system::instance());
+        $this->assertTrue(\core\session\manager::is_loggedinas(), 'precondition: the session is borrowed');
+        $sink = $this->redirectEvents();
+        $this->deliver($notice);
+        $this->assertTrue($this->call_status('dismiss', ['noticeid' => $id]));
+        $this->assertSame([0, 0, 0], $rows(), 'a dismissal was recorded for the reader');
+        $this->assertTrue($this->call_status('tracklink', ['linkid' => (int) $link->get('id')]));
+        $this->assertSame([0, 0, 0], $rows(), 'a click was recorded for the reader');
+        $this->assertTrue($this->call_status('acknowledge', ['noticeid' => $id]));
+        $this->assertSame([0, 0, 0], $rows(), 'an acceptance was recorded for the reader');
+        $this->assertSame([], helper::retrieve_user_notices('/my/'), 'the notice stays settled in the borrowed session');
+        $this->assertSame([], array_values(array_filter($sink->get_events(), $ours)), 'an event was logged for the reader');
+        $sink->clear();
+
+        // The control: the reader is still asked, and what they do is recorded.
+        $this->setUser($reader);
+        $this->deliver($notice);
+        $this->assertTrue($this->call_status('dismiss', ['noticeid' => $id]));
+        $this->assertTrue($this->call_status('tracklink', ['linkid' => (int) $link->get('id')]));
+        $this->assertTrue($this->call_status('acknowledge', ['noticeid' => $id]));
+        $this->assertSame([2, 1, 1], $rows());
+        $this->assertCount(3, array_filter($sink->get_events(), $ours));
+        $sink->close();
+    }
+
+    /**
+     * A "Log in as" session opened in one course is not answered about another.
+     *
+     * Core confines such a session through has_capability() only, and the course id arrives from the
+     * client. The reader's own session is the control, and so is the course the session was opened in.
+     */
+    public function test_a_course_login_as_session_is_answered_for_its_course_alone(): void {
+        $mine = $this->getDataGenerator()->create_course();
+        $other = $this->getDataGenerator()->create_course();
+        $reader = $this->getDataGenerator()->create_user();
+        foreach ([$mine, $other] as $course) {
+            $this->getDataGenerator()->enrol_user($reader->id, $course->id);
+            $this->create_notice([
+                'title' => 'For ' . $course->id,
+                'filtervalues' => json_encode(['filter_course' => [(int) $course->id]]),
+            ]);
+        }
+        $titles = static fn(\stdClass $course): array => array_column(
+            get_notices::execute('/course/view.php?id=' . $course->id, (int) $course->id)['notices'],
+            'title'
+        );
+
+        $this->setAdminUser();
+        \core\session\manager::loginas((int) $reader->id, \context_course::instance($mine->id));
+        $this->assertSame([], $titles($other), 'the borrowed session was answered about another course');
+        $this->assertSame(['For ' . $mine->id], $titles($mine));
+
+        $this->setUser($reader);
+        $this->assertSame(['For ' . $other->id], $titles($other));
+    }
+
+    /**
+     * Two answers of one reader to one notice are recorded one after the other.
+     *
+     * Another tab holds the reader's answer: this one writes nothing, then writes one row once the
+     * tab is done. Another reader is not kept waiting.
+     */
+    public function test_an_answer_waits_for_the_same_reader_s_other_answer(): void {
+        global $CFG, $DB;
+
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        $notice = $this->create_notice(['reqack' => 1]);
+        $reader = $this->getDataGenerator()->create_user();
+        $bystander = $this->getDataGenerator()->create_user();
+        $id = (int) $notice->get('id');
+
+        foreach (['dismiss', 'acknowledge'] as $service) {
+            $this->setUser($reader);
+            $this->deliver($notice);
+            $lock = \core\lock\lock_config::get_lock_factory('local_awareness_answer')
+                ->get_lock("notice{$id}_user{$reader->id}", 0);
+            $this->assertNotFalse($lock, 'precondition: another tab is answering');
+            $before = $DB->count_records('local_awareness_ack', ['userid' => $reader->id]);
+
+            $response = $this->call_answer($service, $id);
+            $this->assertTrue($response['error'], $service);
+            $this->assertSame('locktimeout', $response['exception']->errorcode, $service);
+            $this->assertSame($before, $DB->count_records('local_awareness_ack', ['userid' => $reader->id]), $service);
+
+            $this->setUser($bystander);
+            $this->deliver($notice);
+            $this->assertTrue($this->call_answer($service, $id)['data']['status'], 'another reader waits for nobody');
+
+            $this->setUser($reader);
+            $lock->release();
+            $this->deliver($notice);
+            $this->assertTrue($this->call_answer($service, $id)['data']['status'], $service);
+            $this->assertSame($before + 1, $DB->count_records('local_awareness_ack', ['userid' => $reader->id]), $service);
+        }
+    }
+
+    /**
+     * Answer a notice through its web service.
+     *
+     * @param string $service dismiss or acknowledge.
+     * @param int $noticeid The notice.
+     * @return array The service's response.
+     */
+    private function call_answer(string $service, int $noticeid): array {
+        $_POST['sesskey'] = sesskey();
+
+        return \core_external\external_api::call_external_function("local_awareness_{$service}", ['noticeid' => $noticeid]);
+    }
 }

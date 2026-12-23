@@ -179,12 +179,14 @@ final class awareness_test extends \advanced_testcase {
         $DB->set_field('local_awareness', 'timemodified', time() - HOURSECS);
         $oldnotice1 = new awareness(array_shift($allnotices)->get('id'));
         $oldnotice2 = new awareness(array_shift($allnotices)->get('id'));
+        // The reset leaves the object it was given holding the row as written.
+        $oldtime = $oldnotice1->get('timemodified');
         // Only reset Notice 1.
         helper::reset_notice($oldnotice1);
         $newnotice1 = new awareness($oldnotice1->get('id'));
         $newnotice2 = new awareness($oldnotice2->get('id'));
         $this->assertEquals("Notice 1", $newnotice1->get('title'));
-        $this->assertGreaterThan($oldnotice1->get('timemodified'), $newnotice1->get('timemodified'));
+        $this->assertGreaterThan($oldtime, $newnotice1->get('timemodified'));
         $this->assertEquals($oldnotice1->get('timecreated'), $newnotice1->get('timecreated'));
         $this->assertEquals($newnotice2->get('timemodified'), $oldnotice2->get('timemodified'));
         $this->assertEquals($newnotice2->get('timecreated'), $oldnotice2->get('timecreated'));

@@ -19,6 +19,7 @@ namespace local_awareness;
 use local_awareness\external\check_collision;
 use local_awareness\external\estimate_audience;
 use local_awareness\external\get_estimate;
+use local_awareness\external\preview_notice;
 use local_awareness\external\search_courses;
 use local_awareness\external\search_roles;
 use local_awareness\persistent\awareness;
@@ -61,7 +62,7 @@ final class helper_capability_test extends \advanced_testcase {
     }
 
     /**
-     * The six notice writes and five author-side web services, each as a callable taking the seeded notice.
+     * The notice writes and the editor's web services, each as a callable taking the seeded notice.
      *
      * @return array
      */
@@ -131,7 +132,36 @@ final class helper_capability_test extends \advanced_testcase {
                     search_roles::execute('', 0);
                 },
             ],
+            'preview_notice' => [
+                static function (awareness $notice): void {
+                    preview_notice::execute(0, 'Policy update', '<p>Read the policy.</p>');
+                },
+            ],
         ];
+    }
+
+    /**
+     * The provider holds every notice write of the helper and every service of the editor.
+     *
+     * Read from the class and from db/services.php, so one added later fails here until it has its case.
+     */
+    public function test_the_provider_holds_every_author_entry_point(): void {
+        $functions = [];
+        require(dirname(__DIR__) . '/db/services.php');
+        $expected = [];
+        foreach ($functions as $definition) {
+            // The list's preview accepts the reports verb too, and answers a refusal its own way: preview_external_test.
+            if (isset($definition['capabilities']) && !str_contains($definition['capabilities'], ':viewreports')) {
+                $expected[] = substr($definition['classname'], (int) strrpos($definition['classname'], '\\') + 1);
+            }
+        }
+        foreach ((new \ReflectionClass(helper::class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+            if (preg_match('/^(create_new|update|reset|enable|disable|delete)_notice$/', $method->getName())) {
+                $expected[] = $method->getName();
+            }
+        }
+        $this->assertGreaterThan(10, count($expected), 'implausibly few entry points found');
+        $this->assertEqualsCanonicalizing($expected, array_keys(self::write_entry_point_provider()));
     }
 
     /**

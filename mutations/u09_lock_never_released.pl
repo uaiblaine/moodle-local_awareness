@@ -1,1 +1,1 @@
-s/\} finally \{\n            \$lock->release\(\);/} finally {\n            unset(\$scope);/
+s/return \$write\(\);\n        \} finally \{\n            \$lock->release\(\);/return \$write();\n        } finally {\n            unset(\$write);/

@@ -190,6 +190,35 @@ final class check_filters_test extends \advanced_testcase {
     }
 
     /**
+     * The page tokens are found on a Moodle installed in a subdirectory too.
+     *
+     * The browser reports the subdirectory as part of the path, so a token compared with the
+     * whole path never matched there. Each token is asked against a page that is not its own.
+     */
+    public function test_a_subdirectory_install_still_matches_the_page_tokens(): void {
+        global $CFG;
+
+        $this->resetAfterTest();
+        $CFG->wwwroot = 'https://example.com/moodle';
+
+        $pages = [
+            'FRONTPAGE' => ['/moodle/', '/moodle', '/moodle/?redirect=0'],
+            'MY' => ['/moodle/my/', '/moodle/my/index.php'],
+            'MYCOURSES' => ['/moodle/my/courses.php'],
+        ];
+        foreach ($pages as $token => $own) {
+            foreach ($pages as $owner => $urls) {
+                foreach ($urls as $url) {
+                    $this->assertSame($owner === $token, helper::check_path_match($token, $url), "{$token} on {$url}");
+                }
+            }
+            $this->assertFalse(helper::check_path_match($token, '/moodle/course/view.php?id=2'), $token);
+        }
+        $this->assertTrue(helper::check_path_match('FRONTPAGE_MY', '/moodle/my/'));
+        $this->assertFalse(helper::check_path_match('FRONTPAGE_MY', '/moodle/my/courses.php'));
+    }
+
+    /**
      * Encode filters the way the notice form stores them.
      *
      * @param array $filters Raw filter array.

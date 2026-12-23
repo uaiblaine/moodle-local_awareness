@@ -401,10 +401,14 @@ class awareness extends persistent {
     }
 
     /**
-     * Purge related caches.
+     * Drop the cached list, and tell whoever is reading it now that what they read is old.
+     *
+     * The stamp goes in first; get_enabled_notices() says why.
      */
     protected function purge_caches() {
-        self::get_enabled_notices_cache()->purge();
+        $cache = self::get_enabled_notices_cache();
+        $cache->set('stamp', random_string(20));
+        $cache->delete('records');
     }
 
     /**
@@ -449,7 +453,9 @@ class awareness extends persistent {
          * Compared with false, the cache's only miss value: a falsy test would treat a cached empty
          * list as a miss and re-run the query on every page of a site with no live notice.
          */
-        if (($result = self::get_enabled_notices_cache()->get('records')) === false) {
+        $cache = self::get_enabled_notices_cache();
+        if (($result = $cache->get('records')) === false) {
+            $stamp = $cache->get('stamp');
             /*
              * No lower bound on the window: the result is cached without a TTL and purged only by a
              * write, so a condition that turns true as time passes would keep a scheduled notice out
@@ -459,7 +465,15 @@ class awareness extends persistent {
             [$windowsql, $windowparams] = window::open_prefilter_sql('win', time());
             $select = "enabled = :enabled AND {$windowsql}";
             $result = self::get_records_select($select, ['enabled' => 1] + $windowparams, 'id');
-            self::get_enabled_notices_cache()->set('records', $result);
+            $cache->set('records', $result);
+            /*
+             * A notice written while the list was being read: that write dropped the list before this
+             * set put the old one in, and nothing else would drop it until the next write, so a notice
+             * just disabled would go on being shown. A write from here on drops the list itself.
+             */
+            if ($cache->get('stamp') !== $stamp) {
+                $cache->delete('records');
+            }
         }
 
         return $result;

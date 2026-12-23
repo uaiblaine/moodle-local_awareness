@@ -102,6 +102,15 @@
                     data-action="clear-filters" hidden>{{filters.clearlabel}}</button>
         </div>
 
+        {{! Shown by manage_list.js when the list could not be read; it stands outside the table, which
+            still holds the rows of the last answer. }}
+        <div class="alert alert-danger" data-region="local-awareness-loaderror"
+             role="alert" hidden>
+            <p>{{#str}}manage:loaderror, local_awareness{{/str}}</p>
+            <button type="button" class="btn btn-secondary"
+                    data-action="retry-filters">{{#str}}audience:btn:retry, local_awareness{{/str}}</button>
+        </div>
+
         {{! The result count is emitted by the table itself, inside the region the AJAX refresh
             replaces, so it can never describe a different list than the rows below it. }}
         {{{tablehtml}}}
