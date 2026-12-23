@@ -91,7 +91,7 @@ final class slide_test extends \advanced_testcase {
     }
 
     /**
-     * An image makes an image slide, a link a video slide, neither a text slide.
+     * An image makes an image slide, a link a video slide, neither a text slide; both are a video.
      */
     public function test_what_a_slide_shows_follows_its_media(): void {
         $this->resetAfterTest();
@@ -106,6 +106,10 @@ final class slide_test extends \advanced_testcase {
         $this->assertSame(slide::MEDIA_VIDEO, $video->get_mediatype());
         $this->assertNull($video->get_image());
         $this->assertSame(slide::MEDIA_TEXT, $text->get_mediatype());
+
+        $both = $this->slide($notice, 3, 'https://www.youtube.com/watch?v=3b1aH9K0xQ4', true);
+        $this->assertNotNull($both->get_image());
+        $this->assertSame(slide::MEDIA_VIDEO, $both->get_mediatype());
     }
 
     /**

@@ -161,6 +161,20 @@ final class preview_external_test extends \advanced_testcase {
     }
 
     /**
+     * A slide row with a picture and a link previews as the video a stored one shows.
+     */
+    public function test_a_slide_row_with_both_media_previews_as_its_video(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $rows = [
+            ['imagedraftid' => $this->draft_with_image('lab.png'), 'videourl' => 'https://example.com/v.mp4', 'caption' => 'Both'],
+            ['imagedraftid' => $this->draft_with_image('lab.png'), 'videourl' => '', 'caption' => 'Picture'],
+        ];
+        $slides = preview_notice::execute(0, 'x', '<p>x</p>', 'carousel', 'center', 'none', 0, '', 0, '', '', $rows)['slides'];
+        $this->assertSame(['video', 'image'], array_column($slides, 'type'));
+    }
+
+    /**
      * The editor's preview renders no more slides than the form builds rows for.
      *
      * The list is the request's, and each slide is a draft area read and a render. One slide short

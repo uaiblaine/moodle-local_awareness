@@ -280,7 +280,9 @@ Behat site fails every scenario on the same core locator and looks like your bug
   create, and with every suite building its own data no creation worked in the editor and all were green.
   It posts what a browser does: `hideIf()` disables what it hides, so a hidden field is NOT posted, and
   `get_data()` answers with its default. A save therefore reads nothing of a field its layout hides:
-  the slides outside the carousel and the background where the layout has none stay as stored.
+  the slides outside the carousel and the background where the layout has none stay as stored. The one
+  thing it does read there is `slide_removed`, the ids of the rows the author deleted before leaving the
+  carousel (`notice_form::carry_removed_slides()`): they pick among the notice's own slides only.
   `notice_save_test::test_the_page_creates_and_updates_a_notice` runs the page itself.
 
 - **A repeated element gets no `'default'` when its value is stored**: core keeps that default under the

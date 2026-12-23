@@ -232,10 +232,11 @@ class helper {
         $data->courseid = (int) $awareness->get('courseid');
         self::apply_layout_rules($data);
         $slides = self::submitted_slides($data, (string) $awareness->get('template'));
+        $removed = self::removed_slides($data);
 
         self::sanitise_data($data);
         self::make_storable($data, $slides);
-        $save = new notice_save($awareness, $data, $slides);
+        $save = new notice_save($awareness, $data, $slides, $removed);
         $save->write();
 
         // Log updated event. The notice is the new one from here on, whatever happens to what it no longer uses.
@@ -463,7 +464,8 @@ class helper {
      *
      * Only the carousel's editor shows the slides. Under another layout the browser posts nothing of them
      * but their hidden ids, so what looks like empty rows is no wish to remove anything: the stored slides
-     * stay as they are, for a return to the carousel, and go with the notice.
+     * stay as they are, for a return to the carousel, and go with the notice. The ones the author took out
+     * before leaving the carousel are named apart: see {@see self::removed_slides()}.
      *
      * Called before sanitise_data(), which keeps only the notice's own columns.
      *
@@ -473,6 +475,19 @@ class helper {
      */
     private static function submitted_slides(\stdClass $data, string $default): ?\stdClass {
         return awareness::uses_slides((string) ($data->template ?? $default)) ? self::slide_rows($data) : null;
+    }
+
+    /**
+     * The ids of the slides whose rows the author removed, as posted.
+     *
+     * They choose among the notice's own slides and nothing else: {@see notice_save} looks each slide it has
+     * up in them, so an id of another notice, a repeated one or a value that is none does nothing.
+     *
+     * @param \stdClass $data The submitted data, before sanitise_data().
+     * @return int[]
+     */
+    private static function removed_slides(\stdClass $data): array {
+        return array_map('intval', array_filter((array) ($data->slide_removed ?? []), 'is_numeric'));
     }
 
     /**

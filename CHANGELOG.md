@@ -82,7 +82,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 - **A video slide keeps its link when its notice is edited.** The editor opened it as an image, and
   pressing Save, with nothing changed, took the link away.
 - Saving a notice under a layout without slides leaves the slides it has as they are, for a return to the
-  carousel, even when another tab has changed them meanwhile.
+  carousel, even when another tab has changed them meanwhile. The ones the author removed before changing
+  the layout are removed.
+- A slide that kept its picture when it was switched to a video, as earlier versions left it, now shows
+  the video, and so does the editor's preview of a slide just switched.
 - A slide switched from an image to a video no longer goes on showing the image, with or without its link.
 - Deleting a course waits for a save of one of its notices, which could otherwise leave slides and files
   of a notice that was gone. A notice that still cannot be deleted is in the log as "Notice left behind by
