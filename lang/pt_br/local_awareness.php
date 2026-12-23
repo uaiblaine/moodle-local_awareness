@@ -437,6 +437,7 @@ Quando usar cada uma:
 - Uma mensagem gravada: **Vídeo**. Vários assuntos em um só alerta: **Carrossel**.
 
 **Exemplo**: um alerta de manutenção como **Faixa** no topo, e os novos termos de uso em **Tela cheia**.';
+$string['notice:text:tag'] = 'Este texto tem um "<" colado ao caractere seguinte. O Moodle lê isso como o início de uma tag e o removeria, com o que vem depois. Coloque um espaço depois do "<" ou retire a tag.';
 $string['notice:title'] = 'Título';
 $string['notice:validity'] = 'Vigência';
 $string['notice:validity:current'] = 'Vigente';

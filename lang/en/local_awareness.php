@@ -438,6 +438,7 @@ When to use each one:
 - A recorded message: **Video**. Several topics in one notice: **Carousel**.
 
 **Example**: a maintenance warning as a **Banner** at the top, and the new terms of use as **Full screen**.';
+$string['notice:text:tag'] = 'This text has a "<" joined to the character after it. Moodle reads that as the start of a tag and would remove it, with what follows. Put a space after the "<", or take the tag out.';
 $string['notice:title'] = 'Title';
 $string['notice:validity'] = 'Validity';
 $string['notice:validity:current'] = 'Current';
