@@ -224,13 +224,22 @@ define([
     }
 
     /**
+     * The rules the form holds now, spelled so that two readings can be compared.
+     *
+     * @returns {string}
+     */
+    function currentRules() {
+        return criteriaReader.fingerprint(criteriaReader.read());
+    }
+
+    /**
      * Say whether the number on screen still answers for the form.
      *
      * For the manual mode, where no estimate follows a change by itself: without it the number
      * found for the previous rules keeps its "computed at" line. Changing the rules back is
      * noticed as well. Silent while there is no number.
      *
-     * @param {string} json The criteria the form holds now.
+     * @param {string} json The rules the form holds now, as currentRules() spells them.
      */
     function refreshStatus(json) {
         if (state.answeredJson !== null) {
@@ -443,7 +452,7 @@ define([
         setState(state.answeredText);
         if (!state.autoMode) {
             // The rules may have changed while a calculation asked for by hand was running.
-            refreshStatus(JSON.stringify(criteriaReader.read()));
+            refreshStatus(currentRules());
         }
         showAction('calculate', !!state.slots.calcBtn && !state.autoMode);
         showAction('retry', false);
@@ -542,7 +551,7 @@ define([
      */
     function trigger(force) {
         var criteria = criteriaReader.read();
-        var json = JSON.stringify(criteria);
+        var json = criteriaReader.fingerprint(criteria);
         updateSummary(criteria);
 
         /*
@@ -579,7 +588,7 @@ define([
 
         Ajax.call([{
             methodname: 'local_awareness_estimate_audience',
-            args: {criteria: json, courseid: EditorScope.courseId()}
+            args: {criteria: JSON.stringify(criteria), courseid: EditorScope.courseId()}
         }])[0].then(function(response) {
             if (mine !== state.sequence) {
                 return null;
@@ -655,7 +664,7 @@ define([
      * screen for good, because trigger() then rightly asks nothing.
      */
     function debouncedTrigger() {
-        var json = JSON.stringify(criteriaReader.read());
+        var json = currentRules();
         if (!state.autoMode) {
             refreshStatus(json);
             return;
@@ -681,7 +690,7 @@ define([
      */
     function recordServerAnswer() {
         if (state.slots.value && state.slots.value.textContent.trim() !== '—') {
-            state.answeredJson = JSON.stringify(criteriaReader.read());
+            state.answeredJson = currentRules();
             state.answeredText = state.statusText;
         }
     }

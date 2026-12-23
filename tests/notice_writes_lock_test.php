@@ -216,4 +216,53 @@ final class notice_writes_lock_test extends \advanced_testcase {
         helper::disable_notice(new awareness($id));
         $this->assertSame(0, (int) $DB->get_field('local_awareness', 'enabled', ['id' => $id], MUST_EXIST));
     }
+
+    /**
+     * A notice deleted after the page looked it up is answered as one that does not exist.
+     *
+     * Every write answers so, and the page returns to its list as it does for any id that names
+     * nothing. With the ordinary lock the same actions run, which is the control.
+     */
+    public function test_a_notice_deleted_before_the_lock_does_not_exist(): void {
+        global $CFG, $DB;
+        require_once(__DIR__ . '/fixtures/deleting_lock_factory.php');
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('local_awareness');
+        $save = static fn(awareness $notice) => helper::update_notice($notice, (object) [
+            'title' => 'After',
+            'content' => '<p>After</p>',
+            'contentformat' => FORMAT_HTML,
+            'perpetual' => 1,
+        ]);
+        $writes = [
+            'update_notice' => $save,
+            'enable_notice' => helper::enable_notice(...),
+            'disable_notice' => helper::disable_notice(...),
+            'reset_notice' => helper::reset_notice(...),
+            'delete_notice' => helper::delete_notice(...),
+        ];
+        set_config('allow_update', 1, 'local_awareness');
+
+        foreach ($writes as $name => $write) {
+            $write($generator->create_notice(['title' => 'Before']));
+
+            $gone = $generator->create_notice(['title' => 'Before']);
+            $CFG->lock_factory = '\\local_awareness\\deleting_lock_factory';
+            try {
+                $write($gone);
+                $this->fail("{$name} wrote a notice that is gone");
+            } catch (\moodle_exception $e) {
+                $this->assertSame('notification:noticedoesnotexist', $e->errorcode, $name);
+            }
+            unset($CFG->lock_factory);
+            $this->assertFalse($DB->record_exists('local_awareness', ['id' => $gone->get('id')]), "{$name} brought it back");
+        }
+
+        $CFG->lock_factory = '\\local_awareness\\deleting_lock_factory';
+        foreach (array_keys(self::action_provider()) as $label) {
+            $action = self::action_provider()[$label][0];
+            $gone = $generator->create_notice(['title' => 'Before']);
+            $this->assertSame('redirecterrordetected', $this->act($gone, $action), "{$action} did not return to the list");
+        }
+    }
 }

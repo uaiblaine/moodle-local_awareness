@@ -1468,6 +1468,15 @@
     border-radius: 0.5rem;
 }
 
+/* ---- The author's width, from the breakpoint where Bootstrap centres the dialog. setModalSize()
+   in modal_notice.js puts the class and the property on it; the rem keeps it off the edges. ---- */
+@media (min-width: 576px) {
+    .local-awareness-notice.local-awareness-sized {
+        width: var(--local-awareness-width);
+        max-width: calc(100% - 1rem);
+    }
+}
+
 /* ---- Positions. Centre is a real centre: core's own .modal-dialog-centered
    definition, spelled here so it does not depend on a second class. start/end
    are logical, so a corner flips under RTL without a second rule. ---- */

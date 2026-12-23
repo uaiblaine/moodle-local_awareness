@@ -431,4 +431,22 @@ final class group_audience_test extends \advanced_testcase {
         );
         $this->assertSame('', rule_describer::describe('filter_groups', []));
     }
+
+    /**
+     * A chip's names are plain text: the module that draws the chip escapes them, once.
+     */
+    public function test_the_estimate_chips_hold_plain_names(): void {
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'R&D "basics"']);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Q&A']);
+        $category = $this->getDataGenerator()->create_category(['name' => 'Science & Tech']);
+
+        $this->assertSame('R&D "basics"', rule_describer::describe('filter_course', [(int) $course->id]));
+        $this->assertSame('Q&A', rule_describer::describe('filter_groups', [(int) $group->id]));
+        $this->assertSame('Science & Tech', rule_describer::describe('filter_category', [(int) $category->id]));
+
+        $source = file_get_contents(dirname(__DIR__) . '/amd/src/audience_estimator.js');
+        $this->assertStringContainsString('escapeHtml(ruleLabel(rule.key, rule.display))', $source);
+        $this->assertStringContainsString('var label = ruleLabel(it.key, it.display);', $source);
+        $this->assertStringContainsString('escapeHtml(label)', $source);
+    }
 }

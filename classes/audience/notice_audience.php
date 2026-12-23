@@ -16,6 +16,7 @@
 
 namespace local_awareness\audience;
 
+use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\persistent\audience_job;
 use local_awareness\persistent\awareness;
@@ -195,16 +196,14 @@ class notice_audience {
     /**
      * Resolve a job during the request and say what it left its notice in.
      *
-     * resolve() catches every failure and records it on the job, so only the job's status tells a
-     * stored count from nothing stored.
+     * resolve() catches every failure and records it on the job, and hands back the notice only when
+     * its count is stored.
      *
      * @param audience_job $job A pending job raised for a saved notice.
-     * @return string STATE_CURRENT when the count was computed, STATE_ERROR when the estimate failed and nothing was stored.
+     * @return string STATE_CURRENT when the count is stored, STATE_ERROR when it was not computed or not stored.
      */
     public static function resolve_inline(audience_job $job): string {
-        estimate_audience_task::resolve($job);
-
-        return $job->get('status') === audience_job::STATUS_READY ? self::STATE_CURRENT : self::STATE_ERROR;
+        return estimate_audience_task::resolve($job) !== null ? self::STATE_CURRENT : self::STATE_ERROR;
     }
 
     /**
@@ -228,12 +227,14 @@ class notice_audience {
      * Called from the task rather than from the job, because a job with no notice is a perfectly
      * ordinary thing — the editor runs them about forms that have never been saved.
      *
+     * Under the lock of the notice's writes: an action reads the row and writes the whole of it, so a
+     * count stored in between would be put back to the old one. Called with that lock free.
+     *
      * @param audience_job $job A job in ready status.
-     * @return awareness|null The notice updated, or null when the job had none or it has since gone.
+     * @return awareness|null The notice with its current count, or null when the job had none, it has
+     *                        since gone, or another write kept it busy and nothing was stored.
      */
     public static function record(audience_job $job): ?awareness {
-        global $DB;
-
         /*
          * Only a ready job has a count. An errored job has no resultcount, which the cast below
          * reads as 0; recording it with the job's hash would show "0 people" as a current, measured
@@ -248,6 +249,27 @@ class notice_audience {
             return null;
         }
 
+        $lock = helper::lock_notice($noticeid);
+        if (!$lock) {
+            return null;
+        }
+        try {
+            return self::record_locked($job, $noticeid);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * The write itself, for {@see self::record()}, which holds the notice's lock.
+     *
+     * @param audience_job $job A job in ready status.
+     * @param int $noticeid The notice it belongs to.
+     * @return awareness|null As record() returns it.
+     */
+    private static function record_locked(audience_job $job, int $noticeid): ?awareness {
+        global $DB;
+
         $notice = awareness::get_record(['id' => $noticeid]);
         if (!$notice) {
             // The notice was deleted while the estimate was queued; nothing to record it against.
@@ -257,6 +279,12 @@ class notice_audience {
         $count = (int) $job->get('resultcount');
         $computed = (int) $job->get('timecompleted');
         $hash = $job->get('criteriahash');
+
+        // Two saves count in either order, so a count of the earlier rule may arrive last: the notice keeps its own.
+        $current = self::hash_for($notice);
+        if ($hash !== $current && $notice->get('audiencehash') === $current) {
+            return $notice;
+        }
 
         /*
          * Written around the persistent. core\persistent::update() is final and always stamps

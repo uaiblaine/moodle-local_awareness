@@ -279,6 +279,18 @@ final class async_contract_test extends \basic_testcase {
             $source,
             'function handleReady(response)'
         ), 'the answer no longer records the rules it was given for');
+
+        // Compared by what they ask, never by how the form happens to spell them.
+        $this->assertSame(
+            0,
+            preg_match_all('/JSON\.stringify\(criteriaReader\.read\(\)\)/', $source),
+            'the rules are compared as written, so the same rule in another order reads as a change'
+        );
+        $this->assertStringContainsString('var json = criteriaReader.fingerprint(criteria);', $this->body_after(
+            $source,
+            'function trigger(force)'
+        ));
+        $this->assertStringContainsString('criteria: JSON.stringify(criteria)', $source, 'the server is sent the rules themselves');
     }
 
     /**
@@ -302,6 +314,13 @@ final class async_contract_test extends \basic_testcase {
         $failure = substr($apply, (int) strpos($apply, '.catch('));
         $this->assertStringContainsString('wanted = null;', $failure, 'trying again would find nothing changed');
         $this->assertStringContainsString('showFailure(root, true);', $failure, 'a failed read says nothing');
+        // The rows may also be drawn by core, for another page or order: the message goes with them.
+        $this->assertStringContainsString('addEventListener(Events.tableContentRefreshed, ', $source);
+        $this->assertStringContainsString('failed === JSON.stringify(readValues(root))', $this->body_after(
+            $source,
+            'const forgetFailure = () =>',
+            "\n    };"
+        ));
         $this->assertSame(
             1,
             preg_match_all('/setFilters\(\w/', $source),

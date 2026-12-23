@@ -860,4 +860,33 @@ final class unoffered_values_test extends \advanced_testcase {
             $this->assertSame([], author_scope::site()->offered($field, []), "the scope answers for {$field}");
         }
     }
+
+    /**
+     * Editing a notice of another year keeps its dates.
+     *
+     * A year the date fields do not list is posted as the first one they do, so the start moved to this
+     * year, in silence, or the save was refused for dates the author had not touched.
+     */
+    public function test_the_dates_of_a_notice_of_another_year_are_kept(): void {
+        $now = time();
+        $this->setAdminUser();
+        $cases = [
+            'started two years ago, still open' => [strtotime('-2 years', $now), strtotime('+1 month', $now)],
+            'ended two years ago' => [strtotime('-3 years', $now), strtotime('-2 years', $now)],
+            'ends beyond the ten years offered' => [strtotime('-2 years', $now), strtotime('+12 years', $now)],
+        ];
+        foreach ($cases as $label => [$start, $end]) {
+            // The fields hold no seconds.
+            [$start, $end] = [$start - $start % MINSECS, $end - $end % MINSECS];
+            $notice = $this->notice([], ['timestart' => $start, 'timeend' => $end]);
+
+            $fields = $this->open($notice);
+            $refused = $this->save($notice, ['title' => 'After'] + $fields);
+
+            $this->assertNull($refused, "{$label}: " . ($refused === null ? '' : json_encode($this->errors($refused))));
+            $row = $this->row($notice);
+            $this->assertSame('After', $row['title'], "{$label}, the control: the save was stored");
+            $this->assertSame([$start, $end], [(int) $row['timestart'], (int) $row['timeend']], $label);
+        }
+    }
 }

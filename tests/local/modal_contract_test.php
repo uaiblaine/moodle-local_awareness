@@ -290,13 +290,23 @@ final class modal_contract_test extends \basic_testcase {
         $setter = substr($source, (int) strpos($source, 'ModalNotice.prototype.setModalSize = '));
         $setter = substr($setter, 0, (int) strpos($setter, "\n        };"));
         $this->assertStringContainsString('var modalDialog = this.getModal();', $setter);
+
+        // The width itself is the stylesheet's to apply: an inline one would hold on a phone too.
+        $this->assertStringContainsString("modalDialog.css('--local-awareness-width', width || '');", $setter);
+        $this->assertStringContainsString("modalDialog.toggleClass('local-awareness-sized', !!width);", $setter);
+        $this->assertDoesNotMatchRegularExpression("/modalDialog\.css\([^)]*'(max-)?width'/", $setter);
+
+        $css = preg_replace('~/\*.*?\*/~s', '', $this->read('styles.css'));
+        $rule = '\.local-awareness-notice\.local-awareness-sized \{\s*'
+            . 'width: var\(--local-awareness-width\);\s*max-width: calc\(100% - 1rem\);\s*\}';
         $this->assertMatchesRegularExpression(
-            "/modalDialog\.css\(\{'max-width': 'calc\(100% - 1rem\)', 'width': width\}\)/",
-            $setter,
-            'a width typed for a desktop is wider than a phone'
+            "/@media \(min-width: 576px\) \{\s*{$rule}\s*\}/",
+            $css,
+            'the width is not applied, or is wider than the screen'
         );
+        $this->assertSame(1, substr_count($css, 'local-awareness-sized'), 'the width reaches a phone');
         $this->assertStringContainsString(
-            'calc(100% - 1rem)',
+            '--local-awareness-width',
             $this->read('amd/build/modal_notice.min.js'),
             'amd/build/modal_notice.min.js predates its source: rebuild it'
         );

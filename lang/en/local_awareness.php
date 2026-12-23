@@ -314,7 +314,7 @@ $string['notice:modal_width_help'] = 'The width of the dialogue. Leave it empty 
 - Pixels, such as 600px.
 - A percentage of the window, such as 80% or 50vw.
 
-The dialogue is never wider than the reader\'s screen: on a phone, 600px becomes the width of the screen.
+The dialogue is never wider than the reader\'s screen. On a phone the width is not used, and the dialogue takes the screen.
 
 **Example**: 900px for a notice with a wide table.
 
