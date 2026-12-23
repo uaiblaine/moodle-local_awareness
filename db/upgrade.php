@@ -80,5 +80,16 @@ function xmldb_local_awareness_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026100505, 'local', 'awareness');
     }
 
+    if ($oldversion < 2026100512) {
+        // The cleanup of the click history filters by date alone, and read the whole table for it.
+        $table = new xmldb_table('local_awareness_hlinks_his');
+        $index = new xmldb_index('timecreated_ix', XMLDB_INDEX_NOTUNIQUE, ['timecreated']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+
+        upgrade_plugin_savepoint(true, 2026100512, 'local', 'awareness');
+    }
+
     return true;
 }

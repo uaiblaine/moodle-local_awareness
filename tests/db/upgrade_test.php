@@ -107,6 +107,32 @@ final class upgrade_test extends \advanced_testcase {
     }
 
     /**
+     * The click history gets the index its cleanup reads by, once.
+     *
+     * @return void
+     */
+    public function test_the_click_history_gets_its_date_index(): void {
+        global $DB;
+
+        $this->load_upgrade_lib();
+        $this->resetAfterTest();
+        $dbman = $DB->get_manager();
+        $table = new \xmldb_table('local_awareness_hlinks_his');
+        $index = new \xmldb_index('timecreated_ix', XMLDB_INDEX_NOTUNIQUE, ['timecreated']);
+        if ($dbman->index_exists($table, $index)) {
+            $dbman->drop_index($table, $index);
+        }
+        $this->assertFalse($dbman->index_exists($table, $index), 'Control: a site from before the step has no such index.');
+
+        // Twice, as on a site whose upgrade stopped after the index and before its savepoint.
+        for ($run = 1; $run <= 2; $run++) {
+            set_config('version', 2026100511, 'local_awareness');
+            $this->assertTrue(xmldb_local_awareness_upgrade(2026100511));
+            $this->assertTrue($dbman->index_exists($table, $index));
+        }
+    }
+
+    /**
      * No upgrade step records a version above version.php's. The next upgrade of a site running
      * such a tree records it, and the site then reads version.php as a downgrade and stops. A
      * branch may hold no step at all.

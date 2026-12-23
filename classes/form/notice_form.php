@@ -20,6 +20,7 @@ use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\local\editor_state;
 use local_awareness\local\group_scope;
+use local_awareness\local\text_limit;
 use local_awareness\local\unoffered_values;
 use local_awareness\output\audience_panel;
 use local_awareness\persistent\awareness;
@@ -368,7 +369,7 @@ class notice_form extends \core\form\persistent {
             'html',
             $OUTPUT->render_from_template(
                 'local_awareness/editor/audience_panel',
-                (new audience_panel($persistent))->export_for_template($OUTPUT)
+                (new audience_panel($persistent, $scope))->export_for_template($OUTPUT)
             )
         );
 
@@ -877,6 +878,7 @@ class notice_form extends \core\form\persistent {
         if ($problem !== null) {
             $extra['title'] = $problem;
         }
+        $extra += $this->validate_lengths($data);
 
         return $extra + $this->validate_window($data) + $this->validate_layout($data);
     }
@@ -893,6 +895,32 @@ class notice_form extends \core\form\persistent {
      */
     private static function text_problem(string $text): ?string {
         return clean_param($text, PARAM_TEXT) === $text ? null : get_string('notice:text:tag', 'local_awareness');
+    }
+
+    /**
+     * Refuse a text its column cannot hold, and a link in the notice's text that could not be stored.
+     *
+     * The slides' links are judged with the slides, and the video's where the layout shows one.
+     *
+     * @param \stdClass $data The submitted data.
+     * @return array Element name => message.
+     */
+    private function validate_lengths(\stdClass $data): array {
+        $texts = (array) $data;
+        unset($texts['content'], $texts['videourl']);
+        $extra = text_limit::problems(awareness::TABLE, $texts);
+
+        $content = $data->content ?? '';
+        if (is_array($content)) {
+            // As the save stores it: the editor's address of an attached file is longer than the one kept.
+            $content = file_rewrite_urls_to_pluginfile((string) ($content['text'] ?? ''), (int) ($content['itemid'] ?? 0));
+        }
+        $problem = text_limit::link_problem((string) $content);
+        if ($problem !== null) {
+            $extra['content'] = $problem;
+        }
+
+        return $extra;
     }
 
     /**
@@ -995,7 +1023,7 @@ class notice_form extends \core\form\persistent {
         }
 
         if (awareness::uses_video($template)) {
-            $problem = self::video_link_problem((string) ($data->videourl ?? ''), true);
+            $problem = self::video_link_problem((string) ($data->videourl ?? ''), true, awareness::TABLE);
             if ($problem !== null) {
                 $extra['videourl'] = $problem;
             }
@@ -1016,9 +1044,10 @@ class notice_form extends \core\form\persistent {
      *
      * @param string $url The submitted link, trimmed here.
      * @param bool $required Whether an empty link is itself a problem.
+     * @param string $table The table whose videourl column it goes to.
      * @return string|null The message to show, or null.
      */
-    private static function video_link_problem(string $url, bool $required): ?string {
+    private static function video_link_problem(string $url, bool $required, string $table): ?string {
         $url = trim($url);
         if ($url === '') {
             return $required ? get_string('notice:videourl:required', 'local_awareness') : null;
@@ -1027,7 +1056,7 @@ class notice_form extends \core\form\persistent {
             return get_string('notice:videourl:invalid', 'local_awareness');
         }
 
-        return null;
+        return text_limit::problem($table, 'videourl', $url);
     }
 
     /**
@@ -1090,7 +1119,7 @@ class notice_form extends \core\form\persistent {
             $hasimage = $draftid > 0 && (int) file_get_draft_area_info($draftid)['filecount'] > 0;
 
             if ($link !== '') {
-                $problem = self::video_link_problem($link, false);
+                $problem = self::video_link_problem($link, false, slide::TABLE);
                 if ($problem !== null) {
                     $extra["slide_videourl[{$i}]"] = $problem;
                 } else if ($hasimage) {

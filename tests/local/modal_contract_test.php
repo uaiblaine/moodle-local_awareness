@@ -298,7 +298,7 @@ final class modal_contract_test extends \basic_testcase {
 
         $css = preg_replace('~/\*.*?\*/~s', '', $this->read('styles.css'));
         $rule = '\.local-awareness-notice\.local-awareness-sized \{\s*'
-            . 'width: var\(--local-awareness-width\);\s*max-width: calc\(100% - 1rem\);\s*\}';
+            . 'width: var\(--local-awareness-width\);\s*max-width: calc\(100% - 2rem\);\s*\}';
         $this->assertMatchesRegularExpression(
             "/@media \(min-width: 576px\) \{\s*{$rule}\s*\}/",
             $css,
@@ -359,6 +359,41 @@ final class modal_contract_test extends \basic_testcase {
             }
         }
         $this->assertSame(8, $checked);
+    }
+
+    /**
+     * On a phone, no notice touches one edge of the screen and leaves room at the other.
+     *
+     * Under 576px core's dialog has no width of its own, so the automatic margin of a corner comes out
+     * as nothing. A width leaves both margins their room. The layouts that set their own width keep it
+     * by coming later with as many classes, so the rules here may carry two and no more.
+     *
+     * @return void
+     */
+    public function test_a_notice_keeps_the_same_edge_on_both_sides_of_a_phone(): void {
+        $css = preg_replace('~/\*.*?\*/~s', '', $this->read('styles.css'));
+        $notice = '.local-awareness-notice';
+
+        $general = "{$notice}.modal-dialog {\n        width: calc(100% - var(--bs-modal-margin, 0.5rem) * 2);\n"
+            . "        margin-inline: auto;\n    }";
+        $at = strpos($css, "@media (max-width: 575.98px) {\n    {$general}");
+        $this->assertNotFalse($at, 'a layout narrower than a phone sits against the left edge');
+
+        $corners = [];
+        foreach (['top-start', 'top-end', 'bottom-start', 'bottom-end'] as $position) {
+            $corners[] = "    {$notice}.local-awareness-pos-{$position}";
+        }
+        $corner = strpos($css, implode(",\n", $corners) . " {\n        width: calc(100% - 2rem);\n    }");
+        $this->assertNotFalse($corner, 'a corner placement touches the edge across from it');
+        $this->assertGreaterThan($at, $corner, 'the width of every notice comes after the one of a corner');
+
+        // The two rem are the corner's own margin, on each side.
+        $this->assertSame(2, preg_match_all('/margin-inline-(?:start|end): 1rem;/', substr($css, $corner)));
+        foreach (['banner', 'image', 'fullscreen'] as $layout) {
+            $own = strpos($css, "{$notice}.local-awareness-tpl-{$layout} {\n    width: ");
+            $this->assertNotFalse($own, "the {$layout} layout no longer sets a width");
+            $this->assertGreaterThan($corner, $own, "the {$layout} layout loses its width on a phone");
+        }
     }
 
     /**

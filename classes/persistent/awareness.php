@@ -444,6 +444,22 @@ class awareness extends persistent {
     }
 
     /**
+     * Stop showing this notice, changing nothing else about it.
+     *
+     * For a deletion, not for an author: disabling saves the notice, and so names who saved it and may
+     * refuse a row from before a rule of today.
+     *
+     * @return void
+     * @throws \dml_exception
+     */
+    public function withdraw(): void {
+        global $DB;
+
+        $DB->set_field(self::TABLE, 'enabled', 0, ['id' => $this->get('id')]);
+        $this->purge_caches();
+    }
+
+    /**
      * Get enabled notices.
      *
      * @return self[]
@@ -512,19 +528,6 @@ class awareness extends persistent {
             $ids = explode(',', $ids);
         }
         $data->cohorts = implode(',', array_filter(array_map('intval', (array) $ids)));
-    }
-
-    /**
-     * Update content of the notice
-     * @param awareness $persistent site notice persistent object
-     * @param string $content new content
-     * @return bool
-     * @throws \coding_exception
-     * @throws \core\invalid_persistent_exception
-     */
-    public static function update_notice_content(awareness $persistent, string $content) {
-        $persistent->set('content', $content);
-        return $persistent->update();
     }
 
     /**

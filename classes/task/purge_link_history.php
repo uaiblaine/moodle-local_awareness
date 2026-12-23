@@ -36,6 +36,9 @@ class purge_link_history extends \core\task\scheduled_task {
     /** Longest one run may spend deleting, in seconds. */
     const MAX_RUNTIME = 300;
 
+    /** Most rows one statement deletes. */
+    const BATCH_SIZE = 5000;
+
     /**
      * Name shown in the scheduled tasks admin screen.
      *
@@ -67,29 +70,23 @@ class purge_link_history extends \core\task\scheduled_task {
         $started = time();
 
         /*
-         * A day at a time rather than one statement: the span can be years the first time a
-         * lifetime is set, and a single DELETE over that many rows holds locks for a long time.
-         * Same shape as logstore_standard's cleanup_task, including the runtime ceiling: what this
-         * run does not reach, the next run does.
+         * In batches rather than one statement: the span can be years the first time a lifetime is
+         * set, and a single DELETE over that many rows holds locks for a long time. By rows rather
+         * than by days, so neither a busy day nor a long quiet span decides the cost, and by id,
+         * because a DELETE with a LIMIT is not portable. The index on timecreated serves the read.
+         * What this run does not reach, the next run does.
          */
-        while (
-            $oldest = $DB->get_field_select(
+        do {
+            $ids = array_keys($DB->get_records_select_menu(
                 linkhistory::TABLE,
-                'MIN(timecreated)',
                 'timecreated < :cutoff',
-                ['cutoff' => $cutoff]
-            )
-        ) {
-            $batch = min($cutoff, (int) $oldest + DAYSECS);
-            $DB->delete_records_select(
-                linkhistory::TABLE,
-                'timecreated < :batch',
-                ['batch' => $batch]
-            );
-
-            if (time() > $started + self::MAX_RUNTIME) {
-                break;
-            }
-        }
+                ['cutoff' => $cutoff],
+                'timecreated',
+                'id, timecreated',
+                0,
+                static::BATCH_SIZE
+            ));
+            $DB->delete_records_list(linkhistory::TABLE, 'id', $ids);
+        } while (count($ids) === static::BATCH_SIZE && time() <= $started + static::MAX_RUNTIME);
     }
 }

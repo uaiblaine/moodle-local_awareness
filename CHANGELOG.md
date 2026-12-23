@@ -33,6 +33,13 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- The estimate beside the audience fields of the editor has a line for every rule the author can set
+  and it counts. Groups and the required course had none in a course's editor, nor categories, course
+  formats and the required course in the site's, so the number fell under a summary of zeros. The
+  course's editor no longer shows "Courses", which its author does not choose (version 2026100512).
+- **The nightly cleanup of link clicks** reads the oldest clicks through a new index on their date and
+  removes them 5,000 at a time, instead of reading the whole table twice for each day of history
+  (version 2026100512). Database change: one index on `local_awareness_hlinks_his`.
 - **An H5P package placed in a notice is not protected by the notice**, and the README and the
   help of "Content" now say so: Moodle's own H5P player opens it for any logged-in user who has its
   address. Behaviour unchanged (version 2026100510).
@@ -60,6 +67,29 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 - Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.
+
+### Fixed (version 2026100512)
+
+- **A notice is off while it is being saved, and shown by the save's last write** (version 2026100512).
+  A save that stopped half way left the notice live with slides or pictures missing, or with a text
+  that pointed at the author's own draft files. It now leaves the notice as a draft, for the author to
+  open and save again.
+- **A text too long to be kept is refused on its field, with its length and the limit.** A link in the
+  text whose address or words pass 1,333 characters, a title, a page path, a video link, a slide's
+  link or a width or height too long for its column ended the save in a database error, some of them
+  after the notice had been written. The save itself refuses them too, before its first write.
+- **A deletion that stops half way can be asked for again.** The notice went first, so an interrupted
+  deletion left its readers' records, slides and files with nothing in the plugin to delete them from.
+  It is now switched off first and removed last. What goes, and when, has not changed.
+- **The notice list and the editor say when delivery is switched off for the whole site.** Every badge,
+  the "Active notices" total and the editor's "Live · being shown" went on calling notices active while
+  nobody was shown one. One message above the list, and above the editor's form, now says so, with a
+  link to the setting for whoever may change it and, for anybody else, whom to ask; the editor's
+  status reads "Published · nobody is seeing it".
+- **On a phone, a notice in a corner keeps the same edge on both sides.** It touched the edge of the
+  screen across from its corner, on every page, and the layouts narrower than the screen ("Card",
+  "Minimal", "Image") sat against the left when centred. A corner notice whose author's width is wider
+  than the screen had the same fault on a larger screen, and now leaves the same room on both sides.
 
 ### Fixed (version 2026100511, no database changes)
 
