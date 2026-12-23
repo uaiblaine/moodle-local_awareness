@@ -6,6 +6,19 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [v5.3-r2] - Unreleased
 
+### Security
+
+- **Saving a notice no longer removes, without a word, an audience value its author could not be
+  shown** (version 2026100509). With "Allow notice update" on, an author who opened a notice aimed at
+  a cohort they cannot list, or at one since deleted, saved it without that cohort; when it was the
+  only one, the notice was then shown to everybody in the course or on the site. The same happened to
+  a deleted group, category or competency, to a course format or theme no longer installed, and to
+  every competency rule while competencies were switched off. Such a save is now refused on the
+  field, in words that do not tell a hidden value from a deleted one, and a checkbox beside the
+  field, shown only then and saying who the notice will reach, removes the unavailable values. A
+  deleted role, course or required course, which the editor listed as a bare number and refused, is
+  asked about the same way. What the author can see is edited as before. No database changes.
+
 ### Changed
 
 - Notice titles, slide captions, and course, cohort and group names are plain text on a site that has

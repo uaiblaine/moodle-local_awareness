@@ -420,15 +420,16 @@ final class notice_form_test extends \advanced_testcase {
     }
 
     /**
-     * A rule for a competency that no longer exists is dropped when the form loads.
+     * A rule for a competency that no longer exists is left out of the page, and its loss is asked about.
      *
-     * The other pickers drop a dead referent because they re-query; this field is a hidden JSON
-     * value the author cannot see, so a dead rule left in it would be resubmitted verbatim, refused
-     * on save, and reported on a field the page never showed as a problem. The surviving rule is
-     * the control, and the element's value is read after core has set the default data over it,
-     * which is the value the page actually carries.
+     * No picker shows a dead referent, and this field is a hidden JSON value, so a dead rule left in
+     * it would travel in the page although nothing shows it. Leaving it out is not removing it: the
+     * form carries the removal beside the field, and refuses the post it would itself send. The
+     * surviving rule is the control for the first, and the removal ticked for the second. The
+     * element's value is read after core has set the default data over it, which is the value the
+     * page actually carries.
      */
-    public function test_a_rule_for_a_deleted_competency_is_dropped_when_the_form_loads(): void {
+    public function test_a_rule_for_a_deleted_competency_is_left_out_and_asked_about(): void {
         global $DB;
 
         $this->resetAfterTest();
@@ -454,6 +455,20 @@ final class notice_form_test extends \advanced_testcase {
         $value = json_decode($property->getValue($form)->getElement('filter_competency_rules')->getValue(), true);
 
         $this->assertSame([$kept], array_column($value, 'id'));
+        $this->assertTrue($property->getValue($form)->elementExists('removeunoffered_filter_competency_rules'));
+
+        $validate = new \ReflectionMethod($form, 'extra_validation');
+        $post = [
+            'content' => ['text' => '<p>Body</p>', 'format' => FORMAT_HTML],
+            'filter_competency_rules' => json_encode($value),
+        ];
+        $errors = [];
+        $this->assertSame(
+            ['filter_competency_label' => get_string('scope:unoffered', 'local_awareness')],
+            $validate->invokeArgs($form, [(object) $post, [], &$errors])
+        );
+        $confirmed = $post + ['removeunoffered_filter_competency_rules' => '1'];
+        $this->assertSame([], $validate->invokeArgs($form, [(object) $confirmed, [], &$errors]));
     }
 
     /**

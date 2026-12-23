@@ -97,6 +97,13 @@ is a local plugin with one branch per Moodle version (`main` is 5.3; 5.2, 5.1 an
 - **Saving expires recorded acceptances** (`timemodified` is what the acceptance check
   compares), and a notice whose referent is gone (required course, theme) is withheld, never
   shown to a wider audience.
+- **An audience value the author cannot be offered is not lost by saving.** A hidden or deleted
+  cohort, group, role, course, category, format, theme or competency the notice names, or any
+  competency rule while competencies are off, makes the save refuse
+  (`local\unoffered_values::refusals()`, asked by the form and by `helper::update_notice()` on the
+  row read again under a lock) until the author ticks its removal. The refusal does not say which
+  value, or whether it is hidden or deleted. A cohort POSTED outside the author's reach is still
+  dropped silently, on purpose.
 
 ## De-emphasise
 
