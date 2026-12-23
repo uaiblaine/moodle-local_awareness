@@ -315,7 +315,7 @@ final class async_contract_test extends \basic_testcase {
         $this->assertStringContainsString('wanted = null;', $failure, 'trying again would find nothing changed');
         $this->assertStringContainsString('showFailure(root, true);', $failure, 'a failed read says nothing');
         // The rows may also be drawn by core, for another page or order: the message goes with them.
-        $this->assertStringContainsString('addEventListener(Events.tableContentRefreshed, ', $source);
+        $this->assertStringContainsString('addEventListener(Events.tableContentRefreshed, forgetFailure)', $source);
         $this->assertStringContainsString('failed === JSON.stringify(readValues(root))', $this->body_after(
             $source,
             'const forgetFailure = () =>',
