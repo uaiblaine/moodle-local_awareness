@@ -198,6 +198,7 @@ class manage_page implements renderable, templatable {
                         all_notices_filterset::VALIDITY_CURRENT => 'notice:validity:current',
                         all_notices_filterset::VALIDITY_SCHEDULED => 'notice:validity:scheduled',
                         all_notices_filterset::VALIDITY_EXPIRED => 'notice:validity:expired',
+                        all_notices_filterset::VALIDITY_NEVER => 'notice:validity:never',
                     ]
                 ),
                 'clearlabel' => get_string('manage:filter:clear', 'local_awareness'),

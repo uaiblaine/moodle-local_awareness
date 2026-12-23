@@ -22,7 +22,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
   reader's account that way and closed or accepted a notice left a dismissal, an acknowledgement, a
   link click and their log entries in the reader's name, and the reader was then not asked. Such a
   session is now treated as a guest's: the notice is closed for that session alone. In a session
-  limited to one course, notices are answered for that course only.
+  limited to one course, notices and their files are answered for that course only.
 - **The editor's preview cleans a course notice opened by somebody whose authority comes from the
   site** (version 2026100510), as the notice list's preview already did. A script a course author
   stored no longer runs for an administrator who presses Preview in the editor. A course author's own
@@ -36,8 +36,8 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 - **An H5P package placed in a notice is not protected by the notice**, and the README and the
   help of "Content" now say so: Moodle's own H5P player opens it for any logged-in user who has its
   address. Behaviour unchanged (version 2026100510).
-- "Category" now shows each category's full path, in the editor, in the rules of the audience panel
-  and on the list, so two categories with the same name can be told apart. Its new help says that only
+- "Category" now shows each category's full path, in the editor's field and in the rules of its
+  audience panel, so two categories with the same name can be told apart. Its new help says that only
   the courses directly in the category count, which is how the rule always worked (version 2026100510).
 - In Brazilian Portuguese a notice is "alerta" everywhere (it was "aviso" in 39 texts), the
   competency texts have their accents and the two report links are in Portuguese. The help of the
@@ -63,15 +63,22 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Fixed (version 2026100510, no database changes)
 
-- **"Modal width" works.** The width was saved and never applied, on any layout. It is now, and the
-  dialogue is never wider than the screen.
+- **"Modal width" works.** The width was saved and never applied, on any layout. It is now, on screens
+  of 576 pixels and more, and the dialogue is never wider than the screen; a phone keeps the
+  layout's own width. **A width saved before this version takes effect with it**: check the notices
+  that have one.
+- A notice that started or ended in another year keeps its dates when it is edited. The date fields
+  did not list that year, so from 1 January the save moved the date to the current year.
 - **The banner can be read on a phone.** The title and the close button share the first row, the text
   takes the second and wraps, and the buttons take the third. At any width a long title wraps instead
   of pushing the close button out of the screen.
 - **A notice whose expiry is not after its start is refused**, on the field; it could never be shown.
-  One saved before reads "Never shown: check the dates" in the list instead of "Scheduled" or "Current".
+  One saved before reads "Never shown: check the dates" in the list instead of "Scheduled" or
+  "Current", and the validity filter has that value: each notice is found, and counted, under the
+  value its row shows.
 - **Notice list filters:** when a second filter is chosen while the first is loading, the newest
-  choice is the one drawn. A list that could not be read says so, keeps its rows and offers a retry.
+  choice is the one drawn. A list that could not be read says so, keeps its rows and offers a retry,
+  and the message goes once the right rows are drawn by any other means.
 - **Competency picker:** ticks survive a new search or another framework, and a slower, older list is
   not drawn over a newer one. Adding or removing a rule updates the audience estimate.
 - **Audience estimate:** "Computing" no longer stays on screen after a change that leaves the rules
@@ -84,6 +91,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
   no query, so a site with many of them opens other pages faster.
 - Two tabs answering the same notice at the same moment ended in an error or in two rows of the
   acknowledgement report; the answers are now recorded one after the other.
+- A notice deleted while somebody else was acting on it is answered as one that does not exist, not
+  with a database error. The audience is counted after the save lets the notice go, and a count that
+  ends during another action on the notice can no longer be put back to the old one.
+- Names in the audience panel's rules showed "&amp;" for an ampersand.
 - A notice disabled while another request was reading the list of live notices could go on being shown
   until the next notice was saved.
 - The main button of a notice keeps its contrast under the pointer in the dark palette, and the

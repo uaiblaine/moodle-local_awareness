@@ -178,7 +178,8 @@ Behat site fails every scenario on the same core locator and looks like your bug
   `helper::is_nobodys_own_session()` is the one question, asked by the three writes: an acceptance
   recorded while staff use a reader's account is consent the reader never gave (owner, 2026-12-22).
   A session limited to one course by `loginascontext` is answered for that course only
-  (`course_open_to_session()`). For guests: all guest
+  (`course_open_to_session()`), by the display and by the file gate. It still receives the site
+  notices chosen by the person's other facts (cohort, role): accepted. For guests: all guest
   sessions share one user id, so writing shared rows for them let the first
   guest's dismissal suppress the notice for every later guest and corrupted the
   acknowledgement report. `dismiss_notice`, `acknowledge_notice` and `track_link`
@@ -251,6 +252,8 @@ Behat site fails every scenario on the same core locator and looks like your bug
   disable, reset and delete. It re-reads the row into the object the write uses, because a persistent
   writes every column, and asks `require_group_reach()` on what it read. A reader's answers have a lock
   of their own, per reader and notice (`under_reader_lock()`): `_ack` has no unique index.
+  `notice_audience::record()` takes the notice's lock (`helper::lock_notice()`) to store a count, so
+  `refresh()` is never called with it held: a lock is not taken twice by one request.
   `notice_writes_lock_test` pins the first, `notice_external_test` the second.
 
 - **The cached list of live notices is dropped by whoever read it while a notice was being written.**
@@ -269,7 +272,8 @@ Behat site fails every scenario on the same core locator and looks like your bug
   authors; keep them in step. Closing it means refusing `.h5p` in the editor and on save.
 
 - **`getModal()` IS the `.modal-dialog` element**, so a search for that class inside it finds nothing;
-  the author's width did nothing for that reason. `modal_contract_test` pins it.
+  the author's width did nothing for that reason. The module hands the width to the stylesheet
+  (`--local-awareness-width`), which applies it from 576px up only. `modal_contract_test` pins it.
 
 - **The notice list's filters give each request a table element of its own.** Core's
   `core_table/dynamic` replaces the element a request was sent for, so `manage_list.js` puts a copy in

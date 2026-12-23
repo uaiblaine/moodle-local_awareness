@@ -313,7 +313,7 @@ $string['notice:modal_width_help'] = 'A largura do diálogo. Deixe em branco par
 - Pixels, como 600px.
 - Uma porcentagem da janela, como 80% ou 50vw.
 
-O diálogo nunca é mais largo que a tela do leitor: em um celular, 600px vira a largura da tela.
+O diálogo nunca é mais largo que a tela do leitor. Em um celular a largura não é usada, e o diálogo ocupa a tela.
 
 **Exemplo**: 900px para um alerta com uma tabela larga.
 

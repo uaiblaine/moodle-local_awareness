@@ -167,10 +167,15 @@ class helper {
         $scope = author_scope::of($awareness);
         self::require_author($scope, 'manage');
 
-        return self::under_notice_lock(
+        $written = self::under_notice_lock(
             $awareness,
-            static fn(): string => self::update_locked_notice($awareness, $data, $scope)
+            static fn(): bool => self::update_locked_notice($awareness, $data, $scope)
         );
+
+        // Counted once the notice is free: the count reads every user, and it takes the lock itself to store.
+        return $written
+            ? \local_awareness\audience\notice_audience::refresh($awareness)
+            : \local_awareness\audience\notice_audience::STATE_NONE;
     }
 
     /**
@@ -186,15 +191,18 @@ class helper {
      * @param \Closure $write The write.
      * @return mixed What the write returns.
      * @throws \required_capability_exception When the author cannot reach the stored notice's groups.
-     * @throws \moodle_exception When another write of the same notice does not end in time.
+     * @throws \moodle_exception When another write of the same notice does not end in time, or
+     *                           notification:noticedoesnotexist when the notice was deleted meanwhile.
      */
     private static function under_notice_lock(awareness $awareness, \Closure $write): mixed {
-        $lock = \core\lock\lock_config::get_lock_factory('local_awareness_notice')
-            ->get_lock('notice' . (int) $awareness->get('id'), self::SAVE_LOCK_TIMEOUT);
+        $lock = self::lock_notice((int) $awareness->get('id'));
         if (!$lock) {
             throw new \moodle_exception('locktimeout');
         }
         try {
+            if (!awareness::record_exists((int) $awareness->get('id'))) {
+                throw new \moodle_exception('notification:noticedoesnotexist', 'local_awareness');
+            }
             $awareness->read();
             self::require_group_reach($awareness);
             return $write();
@@ -204,20 +212,33 @@ class helper {
     }
 
     /**
+     * Take the lock every write of a notice's row holds.
+     *
+     * Not taken twice by one request: most lock stores would make it wait for itself.
+     *
+     * @param int $noticeid The notice.
+     * @return \core\lock\lock|false The lock, for the caller to release; false when it is not free in time.
+     */
+    public static function lock_notice(int $noticeid): \core\lock\lock|false {
+        return \core\lock\lock_config::get_lock_factory('local_awareness_notice')
+            ->get_lock('notice' . $noticeid, self::SAVE_LOCK_TIMEOUT);
+    }
+
+    /**
      * The update itself, for {@see self::update_notice()}, which holds the notice's lock.
      *
      * @param awareness $awareness The notice, as the database has it now, its groups already judged.
      * @param \stdClass $data The form data.
      * @param author_scope $scope The notice's own scope, already gated.
-     * @return string The audience-estimate state the notice was left in.
+     * @return bool False when updates are switched off, and nothing was written.
      */
-    private static function update_locked_notice(awareness $awareness, \stdClass $data, author_scope $scope): string {
+    private static function update_locked_notice(awareness $awareness, \stdClass $data, author_scope $scope): bool {
         /*
          * allow_update is enforced here, where the write happens, so no caller can update a notice
          * with the setting off; delete_notice() does the same for allow_delete.
          */
         if (!get_config('local_awareness', 'allow_update')) {
-            return \local_awareness\audience\notice_audience::STATE_NONE;
+            return false;
         }
 
         self::apply_author_scope($data, $scope, $awareness);
@@ -250,7 +271,7 @@ class helper {
         $event = \local_awareness\event\awareness_updated::create($params);
         $event->trigger();
 
-        return \local_awareness\audience\notice_audience::refresh($awareness);
+        return true;
     }
 
     /**
@@ -2067,9 +2088,13 @@ class helper {
          * — but courseid is a column on the row already loaded, so the same question is asked here
          * the same way check_filters() asks it: can_access_course() with active enrolments only,
          * which also admits guest access where the course allows it, exactly as display does. A
-         * notice whose course is gone serves nothing to anyone but the site manager above.
+         * notice whose course is gone serves nothing to anyone but the site manager above. A session
+         * confined to another course is refused first, as the notices are.
          */
         if (!$scope->is_site()) {
+            if (self::course_open_to_session($scope->get_courseid()) === 0) {
+                return false;
+            }
             $course = $DB->get_record('course', ['id' => $scope->get_courseid()]);
             if (!$course || !can_access_course($course, null, '', true)) {
                 return false;
@@ -2093,6 +2118,7 @@ class helper {
      * moodle/course:view in the category, because asking every course of a category would cost a
      * query per course on every file request; a guest of such a course is not served the files.
      * Both rules together are the courses listed in those categories, as check_filters() ANDs them.
+     * A session confined to one course ({@see self::course_open_to_session()}) reaches that one only.
      *
      * @param awareness $notice A site notice.
      * @return bool True when the notice names neither rule, or the user reaches a course it names.
@@ -2116,7 +2142,7 @@ class helper {
                 if ($categoryids !== [] && !in_array((int) $course->category, $categoryids, true)) {
                     continue;
                 }
-                if (can_access_course($course, null, '', true)) {
+                if (self::course_open_to_session((int) $course->id) !== 0 && can_access_course($course, null, '', true)) {
                     return true;
                 }
             }
@@ -2125,7 +2151,10 @@ class helper {
         }
 
         foreach (enrol_get_my_courses() as $course) {
-            if (in_array((int) $course->category, $categoryids, true)) {
+            if (
+                in_array((int) $course->category, $categoryids, true)
+                && self::course_open_to_session((int) $course->id) !== 0
+            ) {
                 return true;
             }
         }
@@ -2663,9 +2692,11 @@ class helper {
      * reason: the name does not depend on where it is read.
      *
      * @param int[]|null $ids Only these categories; every one when null.
+     * @param bool $escape Escaped, for the form's options, which core prints as they are; or plain, for
+     *                     whoever escapes what it draws.
      * @return array Category id => formatted path.
      */
-    public static function category_paths(?array $ids = null): array {
+    public static function category_paths(?array $ids = null, bool $escape = true): array {
         global $DB;
 
         if ($ids === []) {
@@ -2685,7 +2716,9 @@ class helper {
         $context = \context_system::instance();
         $names = [];
         foreach ($named as $id => $category) {
-            $names[$id] = format_string($category->name, true, ['context' => $context]);
+            $names[$id] = $escape
+                ? format_string($category->name, true, ['context' => $context])
+                : plaintext::format($category->name, $context);
         }
 
         $paths = [];

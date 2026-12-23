@@ -895,7 +895,8 @@ final class notice_form_test extends \advanced_testcase {
             array_values(array_intersect_key(helper::get_category_options(), array_flip($ids)))
         );
         $rules = \local_awareness\audience\rule_describer::describe('filter_category', $ids);
-        $this->assertStringContainsString('Science &amp; Tech / Year 1', $rules);
+        $this->assertStringContainsString('Science & Tech / Year 1', $rules, 'the module escapes the chip');
+        $this->assertStringNotContainsString('&amp;', $rules);
         $this->assertStringContainsString('Arts / Year 1', $rules);
     }
 }

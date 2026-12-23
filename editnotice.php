@@ -87,6 +87,26 @@ $PAGE->set_url($thispage);
 $PAGE->requires->js_call_amd('local_awareness/notice_editor', 'init');
 
 /*
+ * The answer for a notice that is not there: when it is looked up, and when it was deleted after
+ * that and before a write below could lock it. The list is the one of the scope known by then.
+ */
+$unlessgone = static function (\Closure $step) use (&$managenoticepage): mixed {
+    try {
+        return $step();
+    } catch (moodle_exception $e) {
+        if ($e->errorcode !== 'notification:noticedoesnotexist') {
+            throw $e;
+        }
+        redirect(
+            $managenoticepage,
+            get_string('notification:noticedoesnotexist', 'local_awareness'),
+            null,
+            \core\output\notification::NOTIFY_ERROR
+        );
+    }
+};
+
+/*
  * Resolved before the form is built, and refused rather than treated as "new": the create-or-update
  * branch below keys on whether a notice was found, so an id that no longer exists must not look
  * like no id at all. A redirect rather than an error page, because the likeliest cause is another
@@ -94,19 +114,7 @@ $PAGE->requires->js_call_amd('local_awareness/notice_editor', 'init');
  * same redirect and message (the resolver folds the two refusals into one), so an id cannot be
  * probed for existence across scopes.
  */
-try {
-    $awareness = helper::resolve_notice_as_author($noticeid, 'manage');
-} catch (moodle_exception $e) {
-    if ($e->errorcode !== 'notification:noticedoesnotexist') {
-        throw $e;
-    }
-    redirect(
-        $managenoticepage,
-        get_string('notification:noticedoesnotexist', 'local_awareness'),
-        null,
-        \core\output\notification::NOTIFY_ERROR
-    );
-}
+$awareness = $unlessgone(static fn() => helper::resolve_notice_as_author($noticeid, 'manage'));
 // The notice's scope wins over the URL's; for a new notice they are the same thing. The resolver
 // above has already decided the existing notice is this caller's to manage.
 $scope = author_scope::for_request($awareness, $courseid);
@@ -186,7 +194,7 @@ if ($mform && ($formdata = $mform->get_data())) {
         $audiencestate = helper::create_new_notice($formdata, $scope);
     } else {
         // Update notice.
-        $audiencestate = helper::update_notice($awareness, $formdata);
+        $audiencestate = $unlessgone(static fn() => helper::update_notice($awareness, $formdata));
     }
 
 
@@ -287,7 +295,7 @@ switch ($action) {
         echo $OUTPUT->footer();
         break;
     case 'confirmedreset':
-        helper::reset_notice($awareness);
+        $unlessgone(static fn() => helper::reset_notice($awareness));
         redirect($managenoticepage);
         break;
     case 'recalculate':
@@ -310,11 +318,11 @@ switch ($action) {
         redirect($managenoticepage, $message, null, $type);
         break;
     case 'disable':
-        helper::disable_notice($awareness);
+        $unlessgone(static fn() => helper::disable_notice($awareness));
         redirect($managenoticepage);
         break;
     case 'enable':
-        helper::enable_notice($awareness);
+        $unlessgone(static fn() => helper::enable_notice($awareness));
         redirect($managenoticepage);
         break;
     case 'unconfirmeddelete':
@@ -337,7 +345,7 @@ switch ($action) {
         break;
     case 'confirmeddelete':
         if (get_config('local_awareness', 'allow_delete')) {
-            helper::delete_notice($awareness);
+            $unlessgone(static fn() => helper::delete_notice($awareness));
             redirect($managenoticepage);
         } else {
             redirect($managenoticepage, get_string('notification:nodeleteallowed', 'local_awareness'));

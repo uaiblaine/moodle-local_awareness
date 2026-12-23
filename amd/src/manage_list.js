@@ -26,7 +26,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {refreshTableContent, setFilters} from 'core_table/dynamic';
+import {Events, refreshTableContent, setFilters} from 'core_table/dynamic';
 import Pending from 'core/pending';
 
 const SELECTORS = {
@@ -166,7 +166,22 @@ const supersede = table => {
  */
 const createApply = root => {
     let wanted = JSON.stringify(readValues(root));
+    let failed = null;
     let settled = Promise.resolve();
+
+    /*
+     * Core recorded the choice on the table before the request failed, so the next page or column the
+     * reader asks for draws the rows of that choice, and the message would then be wrong. A control
+     * changed since has an answer of its own on the way, which decides.
+     */
+    const forgetFailure = () => {
+        if (failed !== null && failed === JSON.stringify(readValues(root))) {
+            wanted = failed;
+            failed = null;
+            showFailure(root, false);
+        }
+    };
+    root.addEventListener(Events.tableContentRefreshed, forgetFailure);
 
     return () => {
         const values = readValues(root);
@@ -185,6 +200,7 @@ const createApply = root => {
             .then(() => refreshTableContent(table))
             .then(() => {
                 if (choice === wanted) {
+                    failed = null;
                     showFailure(root, false);
                 }
                 return null;
@@ -193,6 +209,7 @@ const createApply = root => {
                 // A table no longer on the page was superseded, and its failure is nobody's.
                 if (table.isConnected) {
                     wanted = null;
+                    failed = choice;
                     clearOverlay(table);
                     showFailure(root, true);
                 }

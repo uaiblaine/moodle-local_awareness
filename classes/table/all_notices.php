@@ -23,6 +23,7 @@ use local_awareness\local\editor_state;
 use local_awareness\local\group_scope;
 use local_awareness\local\collision;
 use local_awareness\local\plaintext;
+use local_awareness\local\window;
 use local_awareness\persistent\audience_job;
 use local_awareness\persistent\awareness;
 use moodle_url;
@@ -511,6 +512,9 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
             $now = time();
 
             /*
+             * The same partition as col_validity(), where the end is asked first: every notice is under
+             * the value its row shows, and under one value only.
+             *
              * One placeholder name per occurrence: fix_sql_params() throws duplicateparaminsql when
              * a name appears twice in a statement, so "now" compared against both ends of the
              * window is bound under two names.
@@ -518,15 +522,18 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
             if ($validity === all_notices_filterset::VALIDITY_PERMANENT) {
                 $wheres[] = 'timestart = 0 AND timeend = 0';
             } else if ($validity === all_notices_filterset::VALIDITY_SCHEDULED) {
-                $wheres[] = 'timestart > :nowstart';
+                $wheres[] = 'timestart > :nowstart AND (timeend = 0 OR timeend > timestart)';
                 $params['nowstart'] = $now;
+            } else if ($validity === all_notices_filterset::VALIDITY_NEVER) {
+                $wheres[] = 'timeend > :nowend AND timeend <= timestart';
+                $params['nowend'] = $now;
             } else if ($validity === all_notices_filterset::VALIDITY_EXPIRED) {
-                $wheres[] = 'timeend > 0 AND timeend < :nowend';
+                $wheres[] = 'timeend > 0 AND timeend <= :nowend';
                 $params['nowend'] = $now;
             } else if ($validity === all_notices_filterset::VALIDITY_CURRENT) {
                 $wheres[] = '(timestart <> 0 OR timeend <> 0)'
                     . ' AND (timestart = 0 OR timestart <= :nowcurstart)'
-                    . ' AND (timeend = 0 OR timeend >= :nowcurend)';
+                    . ' AND (timeend = 0 OR timeend > :nowcurend)';
                 $params['nowcurstart'] = $now;
                 $params['nowcurend'] = $now;
             }
@@ -843,7 +850,7 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
             $window = ($start ? userdate($start, $format) : '…') . ' → ' . ($end ? userdate($end, $format) : '…');
 
             $now = time();
-            if ($end && $end < $now) {
+            if (window::has_ended($end, $now)) {
                 $statekey = 'notice:validity:expired';
             } else if (editor_state::window_problems(1, $start, $end, $now) !== []) {
                 // An expiry on or before a start still to come: "scheduled" would promise a day that never arrives.

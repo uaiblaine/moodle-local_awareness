@@ -247,12 +247,14 @@ final class all_notices_test extends \advanced_testcase {
         $this->notice(['title' => 'Current', 'timestart' => $now - DAYSECS, 'timeend' => $now + DAYSECS]);
         $this->notice(['title' => 'Scheduled', 'timestart' => $now + DAYSECS, 'timeend' => $now + WEEKSECS]);
         $this->notice(['title' => 'Expired', 'timestart' => $now - WEEKSECS, 'timeend' => $now - DAYSECS]);
+        $this->notice(['title' => 'Never', 'timestart' => $now + WEEKSECS, 'timeend' => $now + DAYSECS]);
 
         $expected = [
             all_notices_filterset::VALIDITY_PERMANENT => 'Permanent',
             all_notices_filterset::VALIDITY_CURRENT => 'Current',
             all_notices_filterset::VALIDITY_SCHEDULED => 'Scheduled',
             all_notices_filterset::VALIDITY_EXPIRED => 'Expired',
+            all_notices_filterset::VALIDITY_NEVER => 'Never',
         ];
         foreach ($expected as $validity => $title) {
             [$titles, $total] = $this->query(['validity' => $validity]);
@@ -920,5 +922,49 @@ final class all_notices_test extends \advanced_testcase {
         $cell = $label($now + DAYSECS, $now + WEEKSECS);
         $this->assertStringContainsString($scheduled, $cell);
         $this->assertStringNotContainsString($never, $cell);
+    }
+
+    /**
+     * A notice is found under the validity its own row shows, under no other, and counted there once.
+     *
+     * Every shape of the window is tried, the bounds far enough from now for the clock not to matter.
+     */
+    public function test_the_validity_filter_agrees_with_the_badge(): void {
+        $now = time();
+        $points = [0, $now - WEEKSECS, $now - DAYSECS, $now + DAYSECS, $now + WEEKSECS];
+        $labels = [
+            all_notices_filterset::VALIDITY_PERMANENT => 'notice:validity:permanent',
+            all_notices_filterset::VALIDITY_CURRENT => 'notice:validity:current',
+            all_notices_filterset::VALIDITY_SCHEDULED => 'notice:validity:scheduled',
+            all_notices_filterset::VALIDITY_EXPIRED => 'notice:validity:expired',
+            all_notices_filterset::VALIDITY_NEVER => 'notice:validity:never',
+        ];
+        $this->assertEqualsCanonicalizing(all_notices_filterset::validity_values(), array_keys($labels));
+
+        $method = new \ReflectionMethod(all_notices::class, 'col_validity');
+        $table = new all_notices('test', new \moodle_url('/local/awareness/managenotice.php'));
+        $shown = array_fill_keys(array_keys($labels), []);
+        foreach ($points as $i => $start) {
+            foreach ($points as $j => $end) {
+                $cell = $method->invoke($table, $this->notice([
+                    'title' => "Window {$i}-{$j}",
+                    'timestart' => $start,
+                    'timeend' => $end,
+                ]));
+                $matching = array_filter(
+                    $labels,
+                    static fn(string $key): bool => str_contains($cell, get_string($key, 'local_awareness'))
+                );
+                $this->assertCount(1, $matching, "Window {$i}-{$j} shows " . implode(', ', $matching));
+                $shown[array_key_first($matching)][] = "Window {$i}-{$j}";
+            }
+        }
+
+        foreach ($shown as $validity => $expected) {
+            $this->assertNotEmpty($expected, "no window reads {$validity}, so its filter is not tried");
+            [$titles, $total] = $this->query(['validity' => $validity], 0, 100);
+            $this->assertEqualsCanonicalizing($expected, $titles, $validity);
+            $this->assertSame(count($expected), $total, $validity);
+        }
     }
 }
