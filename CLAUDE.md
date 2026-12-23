@@ -169,6 +169,12 @@ Behat site fails every scenario on the same core locator and looks like your bug
   needs `format_string()` (title, which is prose) or `s()` (pathmatch, which is
   a URL pattern).
 
+- **The form refuses a title or a slide caption `PARAM_TEXT` would change, instead of cleaning it**
+  (`notice_form::text_problem()`): a "<" joined to the next character reads as a tag there and in
+  `format_string()`, so the text would lose its end without a word. Both fields are therefore
+  `PARAM_RAW_TRIMMED` in the form, and `helper::process_slides()` cleans the captions of rows a layout
+  hides, which the form does not judge.
+
 - **The hook callback runs on essentially every page**, so its `catch` is
   `\Throwable`, not `\Exception`. An `Error` escaping there is a site-wide fatal
   recoverable only from the database, and there is no failure of this pipeline
@@ -274,6 +280,13 @@ Behat site fails every scenario on the same core locator and looks like your bug
 - **`getModal()` IS the `.modal-dialog` element**, so a search for that class inside it finds nothing;
   the author's width did nothing for that reason. The module hands the width to the stylesheet
   (`--local-awareness-width`), which applies it from 576px up only. `modal_contract_test` pins it.
+
+- **Boost stretches every dialogue of a course page under 576px** (`.path-course-view
+  .modal-dialog.modal-lg` and `.path-course-view .modal-content`, for its activity chooser), and the
+  plugin's sheet is compiled before it, so `styles.css` answers with one class more than each and says
+  the edge placements' margins again there. A placement or a layout whose phone margin or height
+  changes is changed in both places. `modal_contract_test` pins it. The previews run on admin pages,
+  which core does not stretch: check a layout on a course page.
 
 - **The notice list's filters give each request a table element of its own.** Core's
   `core_table/dynamic` replaces the element a request was sent for, so `manage_list.js` puts a copy in

@@ -38,6 +38,9 @@ const SELECTORS = {
     failure: '[data-region="local-awareness-loaderror"]',
     retry: '[data-action="retry-filters"]',
     overlay: '.loading-icon.overlay',
+    pageBar: 'ul.pagination',
+    pageLink: '[data-page-number]',
+    currentPage: '[aria-current="page"]',
 };
 
 /** Combine the filters rather than letting any one of them match on its own. */
@@ -220,6 +223,35 @@ const createApply = root => {
     };
 };
 
+/**
+ * Keep the keyboard where the reader was after they turn the page of the list.
+ *
+ * Core replaces the whole table with the answer, the page link just pressed included, and the focus
+ * falls to the top of the document. It goes to the link of the page now shown, in the same bar.
+ *
+ * @param {HTMLElement} root
+ */
+const keepPageFocus = root => {
+    const barsOf = container => Array.from(container.querySelectorAll(SELECTORS.pageBar));
+    let pressed = -1;
+
+    root.addEventListener('click', event => {
+        const link = event.target.closest(SELECTORS.pageLink);
+        pressed = link ? barsOf(root).indexOf(link.closest(SELECTORS.pageBar)) : -1;
+    });
+
+    const restorePageFocus = event => {
+        const bar = barsOf(event.target)[pressed];
+        pressed = -1;
+        // Not a page turn, or the reader has gone on to another control meanwhile.
+        if (!bar || document.activeElement !== document.body) {
+            return;
+        }
+        bar.querySelector(SELECTORS.currentPage).focus({preventScroll: true});
+    };
+    root.addEventListener(Events.tableContentRefreshed, restorePageFocus);
+};
+
 export const init = () => {
     const root = document.querySelector(SELECTORS.root);
 
@@ -238,6 +270,7 @@ export const init = () => {
     updateClearButton(root, readValues(root));
 
     const applyFilters = createApply(root);
+    keepPageFocus(root);
     let debounce = null;
     let debouncePending = null;
 
@@ -289,6 +322,8 @@ export const init = () => {
         }
 
         event.preventDefault();
+        // The button pressed is about to go, from the bar or with the empty list, and the focus with it.
+        root.querySelector(SELECTORS.filter).focus();
         root.querySelectorAll(SELECTORS.filter).forEach(control => {
             control.value = '';
         });

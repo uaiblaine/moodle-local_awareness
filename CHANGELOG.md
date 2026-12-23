@@ -61,6 +61,21 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.
 
+### Fixed (version 2026100511, no database changes)
+
+- **A notice on a course page no longer covers a phone's screen.** Under 576 pixels Boost makes every
+  dialogue of a course page as tall as the screen, for its activity chooser, and every notice shown
+  there was stretched with it, a banner included. Each layout now has the size and the place it has on
+  any other page; "Full screen" still fills the screen.
+- **Notice list:** after "Clear filters", in the bar or in an empty list, the keyboard focus goes to
+  the search field, and after turning the page it stays on the page number. It fell to the top of the
+  page.
+- **A title or a slide caption holding a "<" joined to the next character is refused with the
+  reason**, and shown again as typed. Moodle reads it as the start of a tag, so everything from it on
+  was removed: the title was saved without its end, or refused with "Data submitted is invalid". The
+  same goes for a tag typed in either field, other than the multilang ones. A space at the end of the
+  title no longer refuses the save, and a title made of spaces is refused as empty.
+
 ### Fixed (version 2026100510, no database changes)
 
 - **"Modal width" works.** The width was saved and never applied, on any layout. It is now, on screens

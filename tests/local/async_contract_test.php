@@ -315,7 +315,7 @@ final class async_contract_test extends \basic_testcase {
         $this->assertStringContainsString('wanted = null;', $failure, 'trying again would find nothing changed');
         $this->assertStringContainsString('showFailure(root, true);', $failure, 'a failed read says nothing');
         // The rows may also be drawn by core, for another page or order: the message goes with them.
-        $this->assertStringContainsString('addEventListener(Events.tableContentRefreshed, ', $source);
+        $this->assertStringContainsString('addEventListener(Events.tableContentRefreshed, forgetFailure)', $source);
         $this->assertStringContainsString('failed === JSON.stringify(readValues(root))', $this->body_after(
             $source,
             'const forgetFailure = () =>',
@@ -335,6 +335,32 @@ final class async_contract_test extends \basic_testcase {
             'the page carries no message with a way to try again'
         );
         $this->assertLessThan(strpos($page, '{{{tablehtml}}}'), strpos($page, 'local-awareness-loaderror'));
+    }
+
+    /**
+     * The list's own actions leave the focus on a named control, never on a button they removed.
+     *
+     * "Clear filters" hides itself in the bar and is replaced in the empty list, and a page link is
+     * replaced with the table: the focus went to the top of the page.
+     */
+    public function test_the_list_actions_keep_the_focus(): void {
+        $source = $this->amd_source('manage_list.js');
+
+        $clear = substr($source, (int) strpos($source, 'closest(SELECTORS.clear)'));
+        $focus = strpos($clear, 'root.querySelector(SELECTORS.filter).focus();');
+        $this->assertNotFalse($focus, 'clearing the filters drops the focus');
+        // Before the button is hidden, so the focus is never on a control that has gone.
+        $this->assertLessThan(strpos($clear, 'applyFilters();'), $focus);
+
+        // The first filter is a named one.
+        $page = file_get_contents($this->plugin_root() . '/templates/manage/page.mustache');
+        $this->assertSame(1, preg_match('/<(?:input|select)[^>]*\bid="([^"]+)"[^>]*data-filter="/', $page, $first));
+        $this->assertStringContainsString('<label for="' . $first[1] . '">', $page);
+
+        $this->assertStringContainsString('addEventListener(Events.tableContentRefreshed, restorePageFocus)', $source);
+        $restore = $this->body_after($source, 'const restorePageFocus = event =>', "\n    };");
+        $this->assertStringContainsString('SELECTORS.currentPage', $restore);
+        $this->assertStringContainsString('document.activeElement !== document.body', $restore, 'a page answer steals the focus');
     }
 
     /**
@@ -394,7 +420,7 @@ final class async_contract_test extends \basic_testcase {
     public function test_the_built_lists_and_previews_carry_their_guards(): void {
         $built = [
             'audience_estimator' => 'audience:state:changed',
-            'manage_list' => 'local-awareness-loaderror',
+            'manage_list' => 'aria-current',
             'preview' => 'aria-busy',
             'editor_preview' => 'aria-busy',
             'notice_form' => 'Object.keys(chosen)',

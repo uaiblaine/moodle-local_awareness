@@ -505,7 +505,8 @@ class helper {
         $fs = get_file_storage();
         $contextid = \context_system::instance()->id;
         foreach ($indexes as $i) {
-            $caption = trim((string) ($captions[$i] ?? ''));
+            // The form refuses a caption this would change, but not on the rows a layout other than the carousel hides.
+            $caption = trim(clean_param((string) ($captions[$i] ?? ''), PARAM_TEXT));
             $link = trim((string) ($links[$i] ?? ''));
             $draftid = (int) ($drafts[$i] ?? 0);
             $hasimage = $draftid > 0 && (int) file_get_draft_area_info($draftid)['filecount'] > 0;
