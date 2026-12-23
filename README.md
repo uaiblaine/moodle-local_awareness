@@ -87,7 +87,10 @@ notification preferences.
 
 ### Allow notice update
 - Setting: Allow notice update
-- Effect: permits editing existing notices.
+- Effect: permits editing existing notices. When a notice names something its editor cannot show the
+  author (a cohort they cannot list, a deleted group, category or competency, a format or theme no
+  longer installed), saving is refused until the author ticks the removal shown beside the field,
+  because the notice may then reach more people.
 
 ### Allow notice deletion
 - Setting: Allow notice deletion

@@ -217,13 +217,31 @@ Behat site fails every scenario on the same core locator and looks like your bug
   write-path gate and the estimator, whose `NOT EXISTS` over `{course_completions}` went vacuously
   true because deletion purges those rows. All three now fail closed, and there is deliberately no
   `course_deleted` observer clearing the field: clearing it widens the audience, and an observer
-  can be missed where the consumers cannot. The editor drops the dead course on the next edit and
-  the scope refuses it on save. `tests/reqcourse_missing_course_test.php` pins the three beside a
+  can be missed where the consumers cannot. The editor does not show the dead course, and refuses the
+  next save until the author ticks its removal (next entry). `tests/reqcourse_missing_course_test.php` pins the three beside a
   live control; keep them in step. The theme rule does too: `check_filters()` returns false when
   `current_theme_name()` throws (a course in a missing category under category themes, or a page
   with no context), pinned by `check_filters_test::test_an_unresolvable_theme_withholds_a_theme_notice`.
   `get_notices` validates its context first, so an ordinary request never lands there, and
   `page_probe` still admits on uncertainty, so it stays a superset.
+
+- **A stored audience value the editor cannot offer is never lost by a save, and never kept silently.**
+  An empty rule is the widest one, and a form posts only what it could show, so an author who cannot
+  list the notice's cohort used to open it to everybody by editing the title. `local\unoffered_values`
+  owns the rule: `refusals()` compares the row read at save time with what `author_scope::offered()`
+  says the editor shows this author, and is asked by `notice_form::extra_validation()` (message on
+  the field) and `helper::update_notice()` (under a lock for the notice, after re-reading the row).
+  The way out is the `removeunoffered_<field>` checkbox beside the field, rendered only while there
+  is such a value; it counts only for the values the server finds unavailable, and its presence in a
+  post, ticked or not, tells the save the form did not show everything: when the value is offered by
+  then, the save is refused until the notice is opened again. Nothing it prints says which value,
+  how many, or whether hidden or deleted. `offered()` is what the form SHOWS, not what `apply()`
+  accepts. The ajax pickers print an option they do not know as a bare id, so `get_default_data()`
+  leaves such values out. A field added to `author_scope::RULES` that names something goes into
+  `unoffered_values::FIELDS`, `offered()`, the form's `field_label()`, `$foreignfields` and a
+  `define_removal()` call; `tests/unoffered_values_test.php` enumerates the table. The scope's
+  silence about a cohort POSTED outside it is another rule and stands. Switching, resetting and
+  deleting do not rewrite the rule and ask nothing.
 
 - **`filter_role_context` is a MODIFIER of `filter_role`**, not a rule of its
   own: it is absent from both `estimator::AUDIENCE_FIELDS` and `CONTEXT_FIELDS`,

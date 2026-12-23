@@ -19,6 +19,7 @@ namespace local_awareness\form;
 use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\local\group_scope;
+use local_awareness\local\unoffered_values;
 use local_awareness\output\audience_panel;
 use local_awareness\persistent\awareness;
 use local_awareness\persistent\slide;
@@ -65,7 +66,14 @@ class notice_form extends \core\form\persistent {
         'insistence', 'perpetual', 'cohorts', 'filter_role_context', 'filter_role', 'filter_category',
         'filter_course', 'filter_groups', 'filter_format', 'filter_theme', 'filter_competency_rules',
         'filter_competency_requireall', 'bgimage',
+        // The removals of what the editor cannot offer, one per unoffered_values::FIELDS.
+        'removeunoffered_cohorts', 'removeunoffered_filter_groups', 'removeunoffered_filter_role',
+        'removeunoffered_filter_competency_rules', 'removeunoffered_reqcourse', 'removeunoffered_filter_category',
+        'removeunoffered_filter_course', 'removeunoffered_filter_format', 'removeunoffered_filter_theme',
     ];
+
+    /** @var awareness|null|false The stored notice, read once for the removals; false until read. */
+    private $stored = false;
 
     /**
      * Form definition.
@@ -94,7 +102,8 @@ class notice_form extends \core\form\persistent {
          * not rendered at all — a field the author cannot change is not a field — and the pickers
          * the scope RESTRICTS offer only what the scope admits, so nothing the form shows is
          * something the save would refuse or quietly drop. extra_validation() applies the same
-         * scope, so what slips past the form is still caught with a message on the field.
+         * scope, so what slips past the form is still caught with a message on the field. What the
+         * notice names and a picker cannot show gets a removal beside it (define_removal()).
          */
         $scope = $this->scope();
         $coursemode = !$scope->is_site();
@@ -209,6 +218,7 @@ class notice_form extends \core\form\persistent {
                 'showSuggestions' => true,
             ]
         );
+        $this->define_removal($mform, 'filter_role');
 
         $mform->addElement(
             'autocomplete',
@@ -219,6 +229,7 @@ class notice_form extends \core\form\persistent {
         );
 
         $mform->setDefault('cohorts', 0);
+        $this->define_removal($mform, 'cohorts');
 
         /*
          * Groups, for a course notice. The picker offers exactly what the author may target,
@@ -247,6 +258,7 @@ class notice_form extends \core\form\persistent {
                 $mform->addHelpButton('filter_groups', 'notice:groups', 'local_awareness');
             }
         }
+        $this->define_removal($mform, 'filter_groups');
 
         // AJAX autocomplete for course requirement.
         // Only pre-load the currently selected course (if editing), not all courses.
@@ -287,6 +299,7 @@ class notice_form extends \core\form\persistent {
         $mform->setType('reqcourse', PARAM_INT);
         $mform->addHelpButton('reqcourse', 'notice:reqcourse', 'local_awareness');
         $mform->setDefault('reqcourse', 0);
+        $this->define_removal($mform, 'reqcourse');
 
         /*
          * The competency rules are an audience rule: they say who sees the notice, like the cohorts
@@ -346,6 +359,7 @@ class notice_form extends \core\form\persistent {
                 }
             }
         }
+        $this->define_removal($mform, 'filter_competency_rules');
 
         // The audience estimate, rendered into this section beside the rules it estimates.
         $mform->addElement(
@@ -382,6 +396,10 @@ class notice_form extends \core\form\persistent {
          * in the audience section says what the notice reaches instead.
          */
         if ($coursemode) {
+            // No course notice is written with one of these, but a row that holds one is ruled by it.
+            foreach (['filter_category', 'filter_format', 'filter_theme'] as $field) {
+                $this->define_removal($mform, $field);
+            }
             $this->define_appearance($mform);
             $this->define_behaviour($mform);
             $this->define_buttons($mform);
@@ -400,6 +418,7 @@ class notice_form extends \core\form\persistent {
                 'noselectionstring' => get_string('all', 'local_awareness'),
             ]
         );
+        $this->define_removal($mform, 'filter_category');
 
         // Course — AJAX autocomplete (avoids loading all courses at render time).
         $filtercoursedefaults = [];
@@ -429,6 +448,7 @@ class notice_form extends \core\form\persistent {
                 'placeholder' => get_string('course_search_placeholder', 'local_awareness'),
             ]
         );
+        $this->define_removal($mform, 'filter_course');
 
         // Format.
         $mform->addElement(
@@ -441,6 +461,7 @@ class notice_form extends \core\form\persistent {
                 'noselectionstring' => get_string('all', 'local_awareness'),
             ]
         );
+        $this->define_removal($mform, 'filter_format');
 
         // Theme.
         $mform->addElement(
@@ -453,10 +474,84 @@ class notice_form extends \core\form\persistent {
                 'noselectionstring' => get_string('all', 'local_awareness'),
             ]
         );
+        $this->define_removal($mform, 'filter_theme');
 
         $this->define_appearance($mform);
         $this->define_behaviour($mform);
         $this->define_buttons($mform);
+    }
+
+    /**
+     * The notice being edited as the database has it now, or null for a new one.
+     *
+     * Not get_persistent(): core writes the submitted data over that copy before extra_validation().
+     *
+     * @return awareness|null
+     */
+    private function stored_notice(): ?awareness {
+        $noticeid = (int) $this->get_persistent()->get('id');
+
+        return $noticeid > 0 ? (awareness::get_record(['id' => $noticeid]) ?: null) : null;
+    }
+
+    /**
+     * The removal of what the notice names in a field and the editor cannot show, when there is any.
+     *
+     * Unticked, because removing it is the author's decision and widens the audience. A control the
+     * page posted stays on the page it is refused with, even when its value is offered by now:
+     * {@see unoffered_values::refusals()} reads its presence as "the form did not show everything".
+     *
+     * Called where the field is, whether or not the form renders it: with competencies switched
+     * off, or for a rule the scope never offers, the removal is all the author sees of the rule.
+     *
+     * @param \MoodleQuickForm $mform The form.
+     * @param string $field One of unoffered_values::FIELDS.
+     * @return void
+     */
+    private function define_removal(\MoodleQuickForm $mform, string $field): void {
+        if ($this->stored === false) {
+            $this->stored = $this->stored_notice();
+        }
+        if ($this->stored === null) {
+            return;
+        }
+        $scope = $this->scope();
+        $control = unoffered_values::control($field);
+        $unoffered = isset(unoffered_values::of($this->stored, $scope)[$field]);
+        if (!$unoffered && $this->optional_param($control, null, PARAM_RAW) === null) {
+            return;
+        }
+
+        $everyone = unoffered_values::leave_everyone($this->stored, $scope);
+        $text = match (true) {
+            $everyone && $scope->is_site() => get_string('scope:unoffered:remove:everyone:site', 'local_awareness'),
+            $everyone => get_string('scope:unoffered:remove:everyone:course', 'local_awareness'),
+            $scope->is_site() => get_string('scope:unoffered:remove:site', 'local_awareness'),
+            default => get_string('scope:unoffered:remove:course', 'local_awareness'),
+        };
+        $label = get_string('scope:unoffered:label', 'local_awareness', self::field_label($field));
+        $mform->addElement('advcheckbox', $control, $label, $text);
+        $mform->setDefault($control, 0);
+    }
+
+    /**
+     * The label the editor gives a field that names things.
+     *
+     * @param string $field One of unoffered_values::FIELDS.
+     * @return string
+     */
+    private static function field_label(string $field): string {
+        return match ($field) {
+            'cohorts' => get_string('notice:cohort', 'local_awareness'),
+            'filter_groups' => get_string('notice:groups', 'local_awareness'),
+            'filter_role' => get_string('filter_role', 'local_awareness'),
+            'filter_competency_rules' => get_string('filter_competency', 'local_awareness'),
+            'reqcourse' => get_string('notice:reqcourse', 'local_awareness'),
+            'filter_category' => get_string('filter_category', 'local_awareness'),
+            'filter_course' => get_string('filter_course', 'local_awareness'),
+            'filter_format' => get_string('filter_courseformat', 'local_awareness'),
+            'filter_theme' => get_string('filter_theme', 'local_awareness'),
+        };
     }
 
     /**
@@ -733,6 +828,23 @@ class notice_form extends \core\form\persistent {
             // The competency rules travel in a hidden field; its label is what the author sees.
             $element = $field === 'filter_competency_rules' ? 'filter_competency_label' : $field;
             $extra[$element] = self::problem_message($field);
+        }
+        /*
+         * What the stored notice names and the editor could not show, read again now. It comes before
+         * the scope's own message on the same field, because it is the one the author can act on.
+         */
+        $stored = $this->stored_notice();
+        $refusals = $stored === null
+            ? []
+            : unoffered_values::refusals($stored, $this->scope(), $result->criteria(), (array) $data);
+        foreach ($refusals as $field => $reason) {
+            $element = $field === 'filter_competency_rules' ? 'filter_competency_label' : $field;
+            if (!$this->_form->elementExists($element)) {
+                $element = unoffered_values::control($field);
+            }
+            $extra[$element] = $reason === unoffered_values::CHANGED
+                ? get_string('scope:unoffered:changed', 'local_awareness')
+                : get_string('scope:unoffered', 'local_awareness');
         }
         // The save refuses this too, with an exception; here it reaches the author on the field.
         if (!isset($extra['filter_groups']) && $this->scope()->addresses_unreachable_groups($result->criteria())) {
@@ -1420,12 +1532,12 @@ class notice_form extends \core\form\persistent {
      * The stored competency rules, normalised, named, and without any rule whose competency has
      * since been deleted.
      *
-     * The course, role and required-course pickers drop a dead referent because they re-query and
-     * offer only what they find. This field is a hidden JSON value the author cannot see, so a dead
-     * rule left in it would be resubmitted verbatim, refused by the author scope on save, and the
-     * author shown an error on a rule the page never displayed. Dropping it here is what makes
-     * "corrected the next time it is saved" true for this field too. Both places the form reads the
-     * stored rules go through here — the element's default in definition() and the data set over it
+     * The pickers do not show a dead referent, because they offer only what they find and
+     * get_default_data() leaves the rest out. This field is a hidden JSON value, so a dead rule left in it
+     * would travel in the page and be posted back although nothing shows it. Leaving it out here
+     * makes this field like the others: what is missing is asked about by the removal beside it
+     * ({@see self::define_removal()}), and the save is refused until the author ticks that. Both
+     * places the form reads the stored rules go through here — the element's default in definition() and the data set over it
      * from get_default_data() — so the two cannot disagree.
      *
      * @param mixed $raw The stored rules, as JSON or as an array.
@@ -1620,6 +1732,18 @@ class notice_form extends \core\form\persistent {
                 $data->$key = $value;
             }
         }
+
+        /*
+         * An ajax picker adds a value it has no option for as an option of its own, labelled with the
+         * bare id. What cannot be offered is left out instead, as every other picker leaves it, and
+         * define_removal() asks about it.
+         */
+        foreach (['filter_role', 'filter_course'] as $field) {
+            if (isset($data->$field)) {
+                $data->$field = $this->scope()->offered($field, author_scope::values_of($field, $data->$field));
+            }
+        }
+        $data->reqcourse = $this->scope()->offered('reqcourse', author_scope::values_of('reqcourse', $data->reqcourse))[0] ?? 0;
 
         if (isset($data->filter_competency_rules) && is_array($data->filter_competency_rules)) {
             $data->filter_competency_rules = json_encode(self::existing_competency_rules($data->filter_competency_rules));

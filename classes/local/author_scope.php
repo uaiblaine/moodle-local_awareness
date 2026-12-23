@@ -70,6 +70,10 @@ use local_awareness\persistent\awareness;
  * author at the field to fix, and a caller that bypassed the form is refused rather than quietly
  * edited.
  *
+ * That silence is about what is posted. A value the notice already names and the author is not
+ * offered is never dropped so: {@see unoffered_values} refuses the save, on the lists that
+ * stored_values() and offered() give it.
+ *
  * Every list the scope reads is bounded to helper::CRITERIA_LIST_MAX distinct values (see
  * bounded()), so a caller needs no cap of its own before apply(); the audience estimate keeps one
  * after it, for the statements it builds itself.
@@ -392,8 +396,7 @@ final class author_scope {
             }
             $names = self::bounded(self::name_list($criteria[$field]));
             if ($this->is_site()) {
-                $installed = array_keys(\core_component::get_plugin_list($plugintype));
-                $out[$field] = array_values(array_intersect($names, $installed));
+                $out[$field] = self::installed($plugintype, $names);
                 if (count($out[$field]) !== count($names)) {
                     $problems[$field] = self::PROBLEM_MISSING;
                 }
@@ -498,6 +501,93 @@ final class author_scope {
     }
 
     /**
+     * The values of these that the editor shows this author, for a field that names things.
+     *
+     * What the form can put on the page, which is what the author can keep or take away, and not
+     * always what apply() accepts: a role no longer assignable in a course is still shown, selected,
+     * and refused with a message when it is posted. A field this scope does not offer shows nothing.
+     *
+     * @param string $field One of unoffered_values::FIELDS.
+     * @param array $values The values, as values_of() returns them.
+     * @return array The subset the editor shows.
+     * @throws \coding_exception For a field that names nothing.
+     */
+    public function offered(string $field, array $values): array {
+        switch ($field) {
+            case 'cohorts':
+                return array_values(array_intersect($values, array_keys($this->cohort_options())));
+            case 'filter_groups':
+                return group_scope::for_author($this)->narrow($values);
+            case 'filter_role':
+                return self::existing_ids('role', $values);
+            case 'filter_competency_rules':
+                return helper::is_competency_filter_enabled() ? self::existing_ids('competency', $values) : [];
+            case 'reqcourse':
+                return $this->is_site()
+                    ? self::existing_ids('course', $values)
+                    : array_values(array_intersect($values, [$this->courseid]));
+            case 'filter_course':
+                // A course scope writes this field itself, so nothing in it depends on what is offered.
+                return $this->is_site() ? self::existing_ids('course', $values) : $values;
+            case 'filter_category':
+                return $this->is_site() ? self::existing_ids('course_categories', $values) : [];
+            case 'filter_format':
+                return $this->is_site() ? self::installed('format', $values) : [];
+            case 'filter_theme':
+                return $this->is_site() ? self::installed('theme', $values) : [];
+            default:
+                throw new \coding_exception("author_scope offers no values for '{$field}'");
+        }
+    }
+
+    /**
+     * The values a stored notice names, for every field that names things.
+     *
+     * @param awareness $notice The notice.
+     * @return array Field name => values, one entry per member of unoffered_values::FIELDS.
+     */
+    public static function stored_values(awareness $notice): array {
+        $filters = json_decode((string) $notice->get('filtervalues'), true);
+        $raw = [
+            'cohorts' => $notice->get('cohorts'),
+            'reqcourse' => (int) $notice->get('reqcourse'),
+        ] + (is_array($filters) ? $filters : []);
+
+        $values = [];
+        foreach (unoffered_values::FIELDS as $field) {
+            $values[$field] = self::values_of($field, $raw[$field] ?? null);
+        }
+
+        return $values;
+    }
+
+    /**
+     * The values a rule names, as distinct ids or plugin names, whatever shape it is held in.
+     *
+     * Unlike int_list() and name_list(), which clean what a form posts, this keeps a value it cannot
+     * read, as 0 or an empty name: delivery reads such a rule as one nobody meets, so it is a rule.
+     *
+     * @param string $field One of unoffered_values::FIELDS.
+     * @param mixed $raw The rule, as stored or as apply() left it.
+     * @return array
+     */
+    public static function values_of(string $field, $raw): array {
+        if (empty($raw)) {
+            return [];
+        }
+        if ($field === 'filter_competency_rules') {
+            return array_map('intval', array_column(helper::normalise_competency_rules($raw), 'id'));
+        }
+        $values = array_map(static function ($value) use ($field) {
+            $value = is_scalar($value) ? $value : '';
+
+            return $field === 'filter_format' || $field === 'filter_theme' ? (string) $value : (int) $value;
+        }, is_string($raw) ? explode(',', $raw) : (array) $raw);
+
+        return array_values(array_unique($values));
+    }
+
+    /**
      * A submitted list as positive, distinct integers, in the order submitted.
      *
      * Accepts what the three shapes of caller send: an array of ids, a comma-separated string (how
@@ -550,6 +640,17 @@ final class author_scope {
      */
     private static function bounded(array $list): array {
         return array_slice($list, 0, helper::CRITERIA_LIST_MAX);
+    }
+
+    /**
+     * The subset of names that are installed plugins of a type, in the order submitted.
+     *
+     * @param string $plugintype The plugin type.
+     * @param string[] $names Candidate names, without the type.
+     * @return string[]
+     */
+    private static function installed(string $plugintype, array $names): array {
+        return array_values(array_intersect($names, array_keys(\core_component::get_plugin_list($plugintype))));
     }
 
     /**
