@@ -66,9 +66,11 @@ class editor_page implements renderable, templatable {
 
         /*
          * Three states, not two: a published notice whose display window has closed, or can never
-         * be satisfied, is enabled and reachable by nobody, so the chip must not call it live.
+         * be satisfied, is enabled and reachable by nobody, so the chip must not call it live. So is
+         * every notice while delivery is off, which the page says above the form.
          */
-        $blocked = $enabled && !empty(self::window_problems_of($this->awareness));
+        $deliveryoff = delivery_off::export();
+        $blocked = $enabled && ($deliveryoff !== null || !empty(self::window_problems_of($this->awareness)));
         $statusislive = $enabled && !$blocked;
 
         /*
@@ -93,6 +95,7 @@ class editor_page implements renderable, templatable {
                 )
                 : '',
             'unsavedlabel' => get_string('editor:unsaved', 'local_awareness'),
+            'deliveryoff' => $deliveryoff,
             'requirements' => self::window_warning($this->awareness),
             'formhtml' => $formhtml,
             // Read by local_awareness/editor_scope for every module that calls a web service.

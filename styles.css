@@ -1499,12 +1499,32 @@
     }
 }
 
+/* ---- On a phone core's dialog is as wide as its margins leave it, so a corner's automatic margin
+   comes out as nothing and the notice touches that edge, and a layout narrower than the screen sits
+   against the left. With a width of its own the automatic margins share out what is left: the same
+   edge on both sides, or more on the far side of a corner. Two classes each and no more: the layouts
+   below that set a width of their own (banner, image, full screen) come later and keep it. ---- */
+@media (max-width: 575.98px) {
+    .local-awareness-notice.modal-dialog {
+        width: calc(100% - var(--bs-modal-margin, 0.5rem) * 2);
+        margin-inline: auto;
+    }
+
+    .local-awareness-notice.local-awareness-pos-top-start,
+    .local-awareness-notice.local-awareness-pos-top-end,
+    .local-awareness-notice.local-awareness-pos-bottom-start,
+    .local-awareness-notice.local-awareness-pos-bottom-end {
+        width: calc(100% - 2rem);
+    }
+}
+
 /* ---- The author's width, from the breakpoint where Bootstrap centres the dialog. setModalSize()
-   in modal_notice.js puts the class and the property on it; the rem keeps it off the edges. ---- */
+   in modal_notice.js puts the class and the property on it; the two rem keep it off both edges, a
+   corner's one included. ---- */
 @media (min-width: 576px) {
     .local-awareness-notice.local-awareness-sized {
         width: var(--local-awareness-width);
-        max-width: calc(100% - 1rem);
+        max-width: calc(100% - 2rem);
     }
 }
 

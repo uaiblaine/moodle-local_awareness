@@ -16,6 +16,8 @@
 
 namespace local_awareness\output;
 
+use local_awareness\audience\estimator;
+use local_awareness\local\author_scope;
 use local_awareness\persistent\awareness;
 use renderable;
 use renderer_base;
@@ -44,13 +46,50 @@ class audience_panel implements renderable, templatable {
     /** @var awareness|null The notice being edited, or null when creating. */
     protected $awareness;
 
+    /** @var author_scope The scope the editor writes under. */
+    protected $scope;
+
     /**
      * Constructor.
      *
      * @param awareness|null $awareness The notice being edited, or null for a new one.
+     * @param author_scope|null $scope The scope the editor writes under; the site when not given.
      */
-    public function __construct(?awareness $awareness) {
+    public function __construct(?awareness $awareness, ?author_scope $scope = null) {
         $this->awareness = $awareness;
+        $this->scope = $scope ?? author_scope::site();
+    }
+
+    /**
+     * One row for each rule the estimate counts and this editor offers.
+     *
+     * Every such rule, because one without a row narrows the number under a summary that says no rule
+     * is set. A rule the scope forces or forbids is not the author's to set and has no row. The counts
+     * start at zero and are audience_estimator.js's, which finds each row by its key.
+     *
+     * @return array List of {key, label, value} rows.
+     * @throws \coding_exception
+     */
+    private function summary(): array {
+        $rows = [];
+        foreach (estimator::AUDIENCE_FIELDS as $field) {
+            if (in_array($this->scope->rule_for($field), [author_scope::RULE_FORCE, author_scope::RULE_FORBID], true)) {
+                continue;
+            }
+            [$key, $label] = match ($field) {
+                'cohorts' => ['cohorts', get_string('audience:summary:cohorts', 'local_awareness')],
+                'filter_role' => ['role', get_string('audience:summary:role', 'local_awareness')],
+                'reqcourse' => ['reqcourse', get_string('audience:summary:reqcourse', 'local_awareness')],
+                'filter_category' => ['categories', get_string('audience:summary:categories', 'local_awareness')],
+                'filter_course' => ['courses', get_string('audience:summary:courses', 'local_awareness')],
+                'filter_groups' => ['groups', get_string('audience:summary:groups', 'local_awareness')],
+                'filter_format' => ['formats', get_string('audience:summary:formats', 'local_awareness')],
+                'filter_competency_rules' => ['competencies', get_string('audience:summary:competencies', 'local_awareness')],
+            };
+            $rows[] = ['key' => $key, 'label' => $label, 'value' => 0];
+        }
+
+        return $rows;
     }
 
     /**
@@ -74,12 +113,7 @@ class audience_panel implements renderable, templatable {
             'threshold' => self::RULE_THRESHOLD,
             'poll_interval_ms' => self::POLL_INTERVAL_MS,
             'poll_max' => self::POLL_MAX,
-            'summary' => [
-                ['key' => 'cohorts', 'label' => get_string('audience:summary:cohorts', 'local_awareness'), 'value' => 0],
-                ['key' => 'courses', 'label' => get_string('audience:summary:courses', 'local_awareness'), 'value' => 0],
-                ['key' => 'role', 'label' => get_string('audience:summary:role', 'local_awareness'), 'value' => 0],
-                ['key' => 'competencies', 'label' => get_string('audience:summary:competencies', 'local_awareness'), 'value' => 0],
-            ],
+            'summary' => $this->summary(),
             'hascount' => false,
             'initialcountformatted' => '—',
             'initialstate_idle' => true,

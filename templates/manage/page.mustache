@@ -28,6 +28,7 @@
     Context variables required for this template:
     * lede (string)
     * createurl (string), createlabel (string)
+    * deliveryoff (object|null) - set while the site shows no notice; see local_awareness/deliveryoff
     * stats (array of {label, value, accent})
     * filters (object) - see below
     * tablehtml (raw HTML) - the rendered notices table
@@ -40,6 +41,11 @@
         "lede": "Modal notices shown to users when the rules match.",
         "createurl": "/local/awareness/editnotice.php",
         "createlabel": "Create notice",
+        "deliveryoff": {
+            "message": "Notices are switched off for the whole site.",
+            "settingurl": "/admin/settings.php?section=awarenesssettings#admin-enabled",
+            "todo": "Open the setting that turns them on"
+        },
         "stats": [
             {"label": "Active notices", "value": "2", "accent": false},
             {"label": "Total reach", "value": "1,596", "accent": true}
@@ -63,6 +69,10 @@
         <p class="local-awareness-lede">{{lede}}</p>
         {{#createurl}}<a class="btn btn-primary" href="{{createurl}}">{{createlabel}}</a>{{/createurl}}
     </div>
+
+    {{#deliveryoff}}
+        {{> local_awareness/deliveryoff }}
+    {{/deliveryoff}}
 
     <div class="local-awareness-stats">
         {{#stats}}

@@ -262,6 +262,19 @@ Behat site fails every scenario on the same core locator and looks like your bug
   `refresh()` is never called with it held: a lock is not taken twice by one request.
   `notice_writes_lock_test` pins the first, `notice_external_test` the second.
 
+- **A save shows the notice with its last write.** The row goes in switched off, with its text already
+  naming `@@PLUGINFILE@@`, then come the files, the links and the slides, then `enabled`
+  (`helper::hold_back()`, `helper::write_parts()`). No transaction covers them, so a save that dies
+  half way leaves a draft. A new part of a notice is written inside `write_parts()`, before its last
+  two lines; `half_saved_notice_test` pins it. A deletion runs the other way (`helper::purge_notice()`):
+  the notice is withdrawn first and its row goes last, because everything else is found through it
+  (`interrupted_deletion_test`).
+
+- **`core\persistent` never checks a length**, so a text longer than its column is a database error in
+  the middle of a save. `local\text_limit` reads the limits from the columns; the form asks it for the
+  message and `hold_back()` asks it before the first write. A new char column of the notice is judged
+  by both without a change; one of another table is not, and is added to both.
+
 - **The cached list of live notices is dropped by whoever read it while a notice was being written.**
   `awareness::purge_caches()` changes a `stamp` before it deletes `records`; `get_enabled_notices()`
   compares the stamp after its own `set()`. The list has no TTL, so without this an old list set after
@@ -285,7 +298,9 @@ Behat site fails every scenario on the same core locator and looks like your bug
   .modal-dialog.modal-lg` and `.path-course-view .modal-content`, for its activity chooser), and the
   plugin's sheet is compiled before it, so `styles.css` answers with one class more than each and says
   the edge placements' margins again there. A placement or a layout whose phone margin or height
-  changes is changed in both places. `modal_contract_test` pins it. The previews run on admin pages,
+  changes is changed in both places. `modal_contract_test` pins it. Below 576px every notice has a
+  width of its own in the sheet, two classes strong: without one an automatic margin is nothing there,
+  and a corner touches the far edge. A layout with its own width sets it below that block. The previews run on admin pages,
   which core does not stretch: check a layout on a course page.
 
 - **The notice list's filters give each request a table element of its own.** Core's

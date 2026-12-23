@@ -131,4 +131,42 @@ final class manage_page_test extends \advanced_testcase {
         $this->setUser($author);
         $this->assertSame('/create', $this->export($scope)['createurl'], 'an author is: the control');
     }
+
+    /**
+     * With delivery switched off for the site, the list says so once, and links the setting for whoever may change it.
+     */
+    public function test_the_list_says_when_delivery_is_switched_off(): void {
+        global $OUTPUT;
+
+        $course = $this->getDataGenerator()->create_course();
+        $scope = author_scope::course((int) $course->id);
+        $author = $this->getDataGenerator()->create_user();
+        $role = $this->getDataGenerator()->create_role();
+        $context = \context_course::instance($course->id);
+        assign_capability('local/awareness:managecourse', CAP_ALLOW, $role, $context->id, true);
+        $this->getDataGenerator()->enrol_user($author->id, $course->id, 0);
+        role_assign($role, $author->id, $context->id);
+        $message = get_string('manage:deliveryoff', 'local_awareness');
+
+        $this->setAdminUser();
+        set_config('enabled', 0, 'local_awareness');
+        $html = $OUTPUT->render_from_template('local_awareness/manage/page', $this->export(author_scope::site()));
+        $this->assertSame(1, substr_count($html, s($message)), 'the list calls a notice active and nobody is shown one');
+        $this->assertStringContainsString('/admin/settings.php?section=awarenesssettings#admin-enabled', $html);
+
+        // Somebody who cannot open the settings page is told whom to ask, and is sent nowhere.
+        $this->setUser($author);
+        $html = $OUTPUT->render_from_template('local_awareness/manage/page', $this->export($scope));
+        $this->assertSame(1, substr_count($html, s($message)));
+        $this->assertStringContainsString(s(get_string('manage:deliveryoff:ask', 'local_awareness')), $html);
+        $this->assertStringNotContainsString('awarenesssettings', $html);
+
+        // Control: with delivery on, neither is told anything.
+        set_config('enabled', 1, 'local_awareness');
+        $this->assertNull($this->export($scope)['deliveryoff']);
+        $this->setAdminUser();
+        $html = $OUTPUT->render_from_template('local_awareness/manage/page', $this->export(author_scope::site()));
+        $this->assertStringNotContainsString(s($message), $html);
+        $this->assertStringNotContainsString('awarenesssettings', $html);
+    }
 }

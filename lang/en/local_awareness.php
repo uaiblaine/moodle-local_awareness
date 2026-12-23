@@ -55,9 +55,13 @@ $string['audience:state:manual_ready'] = 'Click "Calculate reach" when you are r
 $string['audience:state:queued'] = 'Calculating in the background…';
 $string['audience:state:timeout'] = 'Calculation took longer than expected. Try again.';
 $string['audience:state:wholesite'] = 'No audience filter set, so this is every active user on the site. Computed at {$a}.';
+$string['audience:summary:categories'] = 'Categories';
 $string['audience:summary:cohorts'] = 'Cohorts';
 $string['audience:summary:competencies'] = 'Competencies';
 $string['audience:summary:courses'] = 'Courses';
+$string['audience:summary:formats'] = 'Course formats';
+$string['audience:summary:groups'] = 'Groups';
+$string['audience:summary:reqcourse'] = 'Required course';
 $string['audience:summary:role'] = 'Role';
 $string['audience:title'] = 'Audience estimate';
 $string['awareness:manage'] = 'Manage site notice';
@@ -191,6 +195,9 @@ $string['filter_theme'] = 'Theme';
 $string['filters'] = 'Filters';
 $string['manage:actions:menu'] = 'Actions for {$a}';
 $string['manage:actions:named'] = '{$a->action}: {$a->title}';
+$string['manage:deliveryoff'] = 'Notices are switched off for the whole site: nobody is shown one, whatever its status.';
+$string['manage:deliveryoff:ask'] = 'Ask a site administrator to switch them on.';
+$string['manage:deliveryoff:setting'] = 'Open the setting that turns them on';
 $string['manage:empty:filtered'] = 'No notices match these filters.';
 $string['manage:empty:none'] = 'No notices have been created yet.';
 $string['manage:filter:clear'] = 'Clear filters';
@@ -265,6 +272,8 @@ $string['notice:bgimage_help'] = 'Upload an image for the dialogue. What it beco
 $string['notice:cohort'] = 'Cohort';
 $string['notice:cohort:all'] = 'All users';
 $string['notice:content'] = 'Content';
+$string['notice:content:linktexttoolong'] = 'The link that starts with "{$a->name}" has {$a->length} characters of text, and at most {$a->max} can be kept. Put the link on fewer words.';
+$string['notice:content:linktoolong'] = 'The address of the link "{$a->name}" has {$a->length} characters, and at most {$a->max} can be kept. Use a shorter address.';
 $string['notice:content_help'] = 'What the dialogue says.
 
 - The Image layout shows only the image: there, what you write is optional and is read to screen-reader users as the image\'s description.
@@ -439,6 +448,7 @@ When to use each one:
 
 **Example**: a maintenance warning as a **Banner** at the top, and the new terms of use as **Full screen**.';
 $string['notice:text:tag'] = 'This text has a "<" joined to the character after it. Moodle reads that as the start of a tag and would remove it, with what follows. Put a space after the "<", or take the tag out.';
+$string['notice:text:toolong'] = 'This has {$a->length} characters, and at most {$a->max} can be kept. Shorten it.';
 $string['notice:title'] = 'Title';
 $string['notice:validity'] = 'Validity';
 $string['notice:validity:current'] = 'Current';
