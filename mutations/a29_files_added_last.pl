@@ -1,1 +1,1 @@
-s/            \$this->add_files\('content', [^\n]*\n//
+s/            \$this->add_files\('content'\);\n//

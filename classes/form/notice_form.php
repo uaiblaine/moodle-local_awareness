@@ -916,7 +916,7 @@ class notice_form extends \core\form\persistent {
         try {
             $problem = text_limit::link_problem(notice_save::stored_text((string) $content));
         } catch (\file_exception $e) {
-            // Core cannot copy a file pasted from another editor once that editor's draft area is gone.
+            // Core copies a file pasted from another editor only while it is there, and only from outside a folder.
             $problem = get_string('notice:content:pastedgone', 'local_awareness');
         }
         if ($problem !== null) {
@@ -1019,8 +1019,7 @@ class notice_form extends \core\form\persistent {
             }
         }
         if (awareness::requires_bgimage($template)) {
-            $draftid = (int) ($data->bgimage ?? 0);
-            if ($draftid <= 0 || (int) file_get_draft_area_info($draftid)['filecount'] === 0) {
+            if (notice_save::accepted_files('bgimage', (int) ($data->bgimage ?? 0)) === []) {
                 $extra['bgimage'] = get_string('notice:bgimage:required', 'local_awareness');
             }
         }
@@ -1119,7 +1118,7 @@ class notice_form extends \core\form\persistent {
             $shows = $media[$i] ?? null;
             $link = $shows === slide::MEDIA_IMAGE ? '' : trim((string) ($links[$i] ?? ''));
             $draftid = $shows === slide::MEDIA_VIDEO ? 0 : (int) ($drafts[$i] ?? 0);
-            $hasimage = $draftid > 0 && (int) file_get_draft_area_info($draftid)['filecount'] > 0;
+            $hasimage = notice_save::accepted_files(slide::FILEAREA, $draftid) !== [];
 
             if ($link !== '') {
                 $problem = self::video_link_problem($link, false, slide::TABLE);
@@ -1747,7 +1746,7 @@ class notice_form extends \core\form\persistent {
          * mints an empty draft area of its own, and the save path syncs that empty area over
          * local_awareness/content/<noticeid>, deleting every file embedded in the notice.
          *
-         * file_prepare_draft_area() only copies when the draft id is empty, so on submit the
+         * open_area() only copies when the draft id is empty, so on submit the
          * user's in-progress draft is left alone and deletions made in the editor still stick.
          */
         $noticeid = (int) $this->get_persistent()->get('id');
@@ -1755,16 +1754,12 @@ class notice_form extends \core\form\persistent {
         $content = is_array($data->content)
             ? $data->content
             : ['text' => (string) $data->content, 'format' => FORMAT_HTML];
-        $content['text'] = file_prepare_draft_area(
-            $draftitemid,
-            \context_system::instance()->id,
-            'local_awareness',
+        [$content['itemid'], $content['text']] = notice_save::open_area(
             'content',
-            $noticeid > 0 ? $noticeid : null,
-            helper::get_file_editor_options(),
+            (int) $draftitemid,
+            $noticeid,
             $content['text']
         );
-        $content['itemid'] = $draftitemid;
         $data->content = $content;
 
         // Ensure reqcourse is always an integer (0 = no course).

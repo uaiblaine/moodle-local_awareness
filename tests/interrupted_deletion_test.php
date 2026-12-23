@@ -159,20 +159,18 @@ final class interrupted_deletion_test extends \advanced_testcase {
         $this->assertSame($onlykept, $this->kept(), 'the second deletion left something behind, or took from another notice');
         $this->assertTrue($DB->record_exists('local_awareness', ['id' => $kept->get('id')]));
 
-        // One deletion happened, of a notice last written by its author and not by whoever deleted it.
-        $deleted = array_values(array_filter(
-            $sink->get_events(),
-            static fn(\core\event\base $event): bool => $event instanceof event\awareness_deleted
-        ));
-        $this->assertCount(1, $deleted);
-        // The first attempt switched it off, and that is logged even though nothing else came of it.
-        $off = array_filter(
-            $sink->get_events(),
-            static fn(\core\event\base $event): bool => $event instanceof event\awareness_disabled
-        );
-        $this->assertCount(1, $off);
-        $this->assertSame($id, (int) $deleted[0]->objectid);
-        $this->assertSame((int) $author->id, (int) $deleted[0]->relateduserid);
+        // One deletion and, from the first attempt, one switching off, both by whoever deleted it and not by its last author.
+        $actor = "The user with id '" . get_admin()->id . "' ";
+        foreach ([event\awareness_disabled::class => 'disabled', event\awareness_deleted::class => 'deleted'] as $class => $did) {
+            $logged = array_values(array_filter(
+                $sink->get_events(),
+                static fn(\core\event\base $event): bool => $event instanceof $class
+            ));
+            $this->assertCount(1, $logged, $class);
+            $this->assertSame($id, (int) $logged[0]->objectid);
+            $this->assertStringStartsWith($actor . $did, $logged[0]->get_description());
+            $this->assertNull($logged[0]->relateduserid, 'the last author is named in a deletion they had no part in');
+        }
     }
 
     /**

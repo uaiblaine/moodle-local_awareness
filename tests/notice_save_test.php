@@ -27,13 +27,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 defined('MOODLE_INTERNAL') || die();
 
+require_once(__DIR__ . '/fixtures/editor_submission.php');
 require_once(__DIR__ . '/fixtures/failing_database.php');
 
 /**
  * A notice is whole at every moment of its save: the old one until the rows change, the new one after.
  *
  * Both halves of that are tested at each write of a save: what is stored when the save ends there, and
- * what another request is told when it comes in there.
+ * what another request is told when it comes in there. Every save here is one the editor's form made.
  *
  * @package    local_awareness
  * @copyright  2026 Anderson Blaine
@@ -42,6 +43,8 @@ require_once(__DIR__ . '/fixtures/failing_database.php');
 #[CoversClass(\local_awareness\local\notice_save::class)]
 #[CoversClass(\local_awareness\helper::class)]
 final class notice_save_test extends \advanced_testcase {
+    use editor_submission;
+
     #[\Override]
     protected function setUp(): void {
         global $CFG;
@@ -56,90 +59,81 @@ final class notice_save_test extends \advanced_testcase {
 
     #[\Override]
     protected function tearDown(): void {
-        $_POST = [];
-        $_REQUEST = [];
+        [$_GET, $_POST, $_REQUEST] = [[], [], []];
         parent::tearDown();
     }
 
     /**
-     * A draft area of the current user.
+     * A carousel notice as an author leaves it in the editor, posted.
      *
-     * @param array $files File name => content.
-     * @return int The draft item id.
-     */
-    private function draft(array $files): int {
-        global $USER;
-
-        $draftid = file_get_unused_draft_itemid();
-        foreach ($files as $name => $content) {
-            get_file_storage()->create_file_from_string([
-                'contextid' => \context_user::instance($USER->id)->id,
-                'component' => 'user',
-                'filearea' => 'draft',
-                'itemid' => $draftid,
-                'filepath' => '/',
-                'filename' => $name,
-            ], $content);
-        }
-
-        return $draftid;
-    }
-
-    /**
-     * What the form hands over for a carousel notice, with its files posted.
-     *
-     * @param string $name The title; the link, the caption and every new file carry it too.
+     * @param string $name The title; the link, the captions and the new files carry it too.
      * @param array $files File name => content, of the pictures in the text.
-     * @param array $slides The ids of the slides the rows are about, the first with a new picture each time.
-     * @return \stdClass
+     * @param awareness|null $notice The notice edited, or null for a new one.
+     * @param array $changes Fields to post with another value than these.
+     * @param author_scope|null $scope The scope, for a new notice of a course.
+     * @return \stdClass What the page hands to the save.
      */
-    private function submission(string $name, array $files, array $slides = [0, 0]): \stdClass {
-        $draftid = $this->draft($files);
-        $_POST = [
-            'content' => ['itemid' => $draftid],
-            'bgimage' => $this->draft(["{$name}-cover.png" => "{$name} cover"]),
-            'sesskey' => sesskey(),
-        ];
-        $_REQUEST = $_POST;
+    private function submission(
+        string $name,
+        array $files,
+        ?awareness $notice = null,
+        array $changes = [],
+        ?author_scope $scope = null
+    ): \stdClass {
+        $fields = $this->open_editor($notice, $scope);
+        $draftid = (int) $fields['content']['itemid'];
+        $this->fill_draft($draftid, $files);
+        $this->fill_draft((int) $fields['bgimage'], ["{$name}-cover.png" => "{$name} cover"]);
+        $this->fill_draft((int) $fields['slide_image'][0], ['slide.png' => "{$name} slide"]);
         $pictures = '';
         foreach (array_keys($files) as $file) {
             $pictures .= '<img src="' . \moodle_url::make_draftfile_url($draftid, '/', $file)->out(false) . '" alt="">';
         }
-
-        return (object) [
+        $fields = array_replace_recursive($fields, [
             'title' => $name,
-            'content' => "<p>{$pictures}<a href=\"https://example.com/{$name}\">Policy</a></p>",
+            'content' => ['text' => "<p>{$pictures}<a href=\"https://example.com/{$name}\">Policy</a></p>"],
             'template' => 'carousel',
             'enabled' => 1,
             'insistence' => awareness::INSISTENCE_ACKNOWLEDGE,
+            'slide_media' => [slide::MEDIA_IMAGE, slide::MEDIA_IMAGE],
             'slide_caption' => ["{$name} one", "{$name} two"],
-            'slide_videourl' => ['', ''],
-            'slide_image' => [$this->draft(['slide.png' => "{$name} slide"]), 0],
-            'slide_id' => $slides,
-        ];
+        ], $changes);
+
+        return $this->post_editor($fields, $notice, $scope);
     }
 
     /**
      * A live notice, saved once.
      *
+     * @param author_scope|null $scope The scope; the site when not given.
      * @return awareness
      */
-    private function stored(): awareness {
-        helper::create_new_notice($this->submission('Old', ['same.png' => 'Old same', 'old.png' => 'Old only']));
+    private function stored(?author_scope $scope = null): awareness {
+        $data = $this->submission('Old', ['same.png' => 'Old same', 'old.png' => 'Old only'], null, [], $scope);
+        helper::create_new_notice($data, $scope);
 
         return awareness::get_record(['title' => 'Old']);
     }
 
     /**
-     * The submission of the next save: one picture replaced under its name, one gone, one new.
+     * The next save: one picture uploaded again under its name, one taken out, one new, and another cover.
      *
      * @param awareness $notice The notice.
+     * @param array $changes Fields to post with another value.
      * @return \stdClass
      */
-    private function next(awareness $notice): \stdClass {
-        $ids = array_map(static fn(slide $slide): int => (int) $slide->get('id'), slide::for_notice((int) $notice->get('id')));
+    private function next(awareness $notice, array $changes = []): \stdClass {
+        return $this->submission('New', ['same.png' => 'New same', 'new.png' => 'New only'], $notice, $changes);
+    }
 
-        return $this->submission('New', ['same.png' => 'New same', 'new.png' => 'New only'], $ids);
+    /**
+     * A save by a person who opens the editor and presses Save, changing nothing.
+     *
+     * @param int $id The notice.
+     */
+    private function save_untouched(int $id): void {
+        $notice = new awareness($id);
+        helper::update_notice($notice, $this->post_editor($this->open_editor($notice), $notice));
     }
 
     /**
@@ -163,7 +157,7 @@ final class notice_save_test extends \advanced_testcase {
         $pictures = [];
         foreach ($names[1] as $name) {
             $file = $fs->get_file($contextid, 'local_awareness', 'content', $id, '/', $name);
-            $pictures[$name] = $file ? $file->get_content() : null;
+            $pictures[$name] = $file ? self::text_of($file) : null;
         }
         preg_match_all('~data-linkid="(\d+)"~', $content, $links);
         $cover = basename(helper::get_bgimage_url($id));
@@ -175,9 +169,12 @@ final class notice_save_test extends \advanced_testcase {
             'drafts' => substr_count($content, 'draftfile.php'),
             'pictures' => $pictures,
             'links' => array_map(static fn($link): string => noticelink::get_record(['id' => $link])->get('link'), $links[1]),
-            'cover' => (int) $live[$id]->get('bgimage') === 1 && $coverfile ? $coverfile->get_content() : null,
+            'cover' => (int) $live[$id]->get('bgimage') === 1 && $coverfile ? self::text_of($coverfile) : null,
             'slides' => array_map(
-                static fn(slide $slide): array => [$slide->get('caption'), $slide->get_image()?->get_content()],
+                static fn(slide $slide): array => [
+                    $slide->get('caption'),
+                    $slide->get_image() ? self::text_of($slide->get_image()) : null,
+                ],
                 slide::for_notice($id)
             ),
         ];
@@ -187,17 +184,16 @@ final class notice_save_test extends \advanced_testcase {
      * What readers are served of a whole notice.
      *
      * @param string $name 'Old' or 'New'.
-     * @param string|null $kept 'Old' while the files whose path stays still hold the old content.
      * @return array
      */
-    private static function whole(string $name, ?string $kept = null): array {
+    private static function whole(string $name): array {
         return [
             'live' => true,
             'title' => $name,
             'drafts' => 0,
-            'pictures' => ['same.png' => ($kept ?? $name) . ' same', strtolower($name) . '.png' => "{$name} only"],
+            'pictures' => ['same.png' => "{$name} same", strtolower($name) . '.png' => "{$name} only"],
             'links' => ["https://example.com/{$name}"],
-            'cover' => ($kept ?? $name) . ' cover',
+            'cover' => "{$name} cover",
             'slides' => [["{$name} one", "{$name} slide"], ["{$name} two", null]],
         ];
     }
@@ -260,7 +256,7 @@ final class notice_save_test extends \advanced_testcase {
         $this->assertSame([], $logged, 'a save that changed nothing is logged');
 
         // Control: the same author saves again, and it is the new notice that is live and whole.
-        helper::update_notice(new awareness($id), $this->next($notice));
+        helper::update_notice(new awareness($id), $this->next(new awareness($id)));
         $this->assertEquals(self::whole('New'), $this->served($id));
         $this->assertSame(['New-cover.png', 'new.png', 'same.png', 'slide.png'], $this->stored_rows()['files']);
         $this->assertSame(1, $this->stored_rows()['local_awareness_hlinks']);
@@ -295,19 +291,208 @@ final class notice_save_test extends \advanced_testcase {
         $sink = $this->redirectEvents();
         $stopped = failing_database::stops($verb, $table, fn() => helper::update_notice($notice, $next));
         $this->assertTrue($stopped, 'nothing stopped it');
-        $served = $this->served($id);
-        $this->assertContainsEquals($served['cover'], ['Old cover', 'New cover']);
-        $this->assertContains($served['pictures']['same.png'], ['Old same', 'New same']);
-        $served['cover'] = 'New cover';
-        $served['pictures']['same.png'] = 'New same';
-        $this->assertEquals(self::whole('New'), $served);
+        $this->assert_whole_but_for_the_picture_kept_in_place('New', $this->served($id));
         $logged = array_filter($sink->get_events(), static fn($event): bool => $event instanceof event\awareness_updated);
         $this->assertCount(1, $logged, 'the notice changed and nothing says so');
 
-        // The next save finds what this one left: no slide of a dead save stays, seen or unseen.
-        helper::update_notice(new awareness($id), $this->next($notice));
+        // The author uploads it all again, and nothing is left of what this save did not get to.
+        helper::update_notice(new awareness($id), $this->next(new awareness($id)));
         $this->assertEquals(self::whole('New'), $this->served($id));
-        $this->assertSame(2, $this->stored_rows()['local_awareness_slides']);
+        $this->assertSame(self::ROWS_OF_ONE, $this->stored_rows());
+    }
+
+    /** @var array What is stored of one whole notice named 'New'. */
+    private const ROWS_OF_ONE = [
+        'local_awareness' => 1,
+        'local_awareness_slides' => 2,
+        'local_awareness_hlinks' => 1,
+        'files' => ['New-cover.png', 'new.png', 'same.png', 'slide.png'],
+    ];
+
+    /**
+     * Assert that readers are served a whole notice, whose picture uploaded again under its name may still be the old one.
+     *
+     * @param string $name 'Old' or 'New'.
+     * @param array $served What {@see self::served()} answered.
+     */
+    private function assert_whole_but_for_the_picture_kept_in_place(string $name, array $served): void {
+        $this->assertContains($served['pictures']['same.png'] ?? null, ['Old same', 'New same']);
+        $served['pictures']['same.png'] = "{$name} same";
+        $this->assertEquals(self::whole($name), $served);
+    }
+
+    /**
+     * Every write of an update, and the notice that is live when it is killed there.
+     *
+     * @return array Label => [verb, table, name].
+     */
+    public static function every_write_provider(): array {
+        $writes = [];
+        foreach (self::before_the_rows_provider() as $label => [$verb, $table]) {
+            $writes[$label] = [$verb, $table, 'Old'];
+        }
+        foreach (self::after_the_rows_provider() as $label => [$verb, $table]) {
+            $writes[$label] = [$verb, $table, 'New'];
+        }
+
+        return $writes;
+    }
+
+    /**
+     * What a killed save left is given to nobody, not even to the editor, and the next save takes it away.
+     *
+     * @param string $verb The write it is killed at.
+     * @param string $table And its table.
+     * @param string $name The notice that is live then.
+     */
+    #[DataProvider('every_write_provider')]
+    public function test_what_a_killed_save_left_is_nobody_s(string $verb, string $table, string $name): void {
+        // A save rolls its own transaction back, which the one PHPUnit resets with cannot hold.
+        $this->preventResetByRollback();
+        $notice = $this->stored();
+        $id = (int) $notice->get('id');
+        $next = $this->next($notice);
+
+        $killed = failing_database::dies($verb, $table, fn() => helper::update_notice($notice, $next));
+        $this->assertTrue($killed, 'nothing killed it');
+        // The save could not take back what it had added, and says so to a developer.
+        $this->resetDebugging();
+        $this->assert_whole_but_for_the_picture_kept_in_place($name, $this->served($id));
+
+        $opened = $this->open_editor(new awareness($id));
+        $picture = strtolower($name) . '.png';
+        $this->assertSame([$picture, 'same.png'], $this->draft_names((int) $opened['content']['itemid']));
+        $this->assertSame(["{$name}-cover.png"], $this->draft_names((int) $opened['bgimage']));
+        $this->assertSame(["{$name} one", "{$name} two"], array_values($opened['slide_caption']));
+
+        // Opened and saved with nothing changed, it is the same notice and the only thing stored.
+        $served = $this->served($id);
+        $this->save_untouched($id);
+        $this->assertEquals($served, $this->served($id));
+        $rows = $this->stored_rows();
+        $this->assertEqualsCanonicalizing(["{$name}-cover.png", $picture, 'same.png', 'slide.png'], $rows['files']);
+        $this->assertSame([1, 2, 1], [
+            $rows['local_awareness'], $rows['local_awareness_slides'], $rows['local_awareness_hlinks'],
+        ]);
+    }
+
+    /**
+     * A file a save has parked is refused at its address, to anybody.
+     */
+    public function test_a_parked_file_is_not_served(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/local/awareness/lib.php');
+
+        $id = (int) $this->stored()->get('id');
+        $contextid = \context_system::instance()->id;
+        // The entry of the folder stands for a file: serving a real one ends the process.
+        $entry = get_file_storage()->get_file($contextid, 'local_awareness', 'content', $id, '/', '.');
+        $ask = static fn() => local_awareness_pluginfile(
+            null,
+            null,
+            \context_system::instance(),
+            'content',
+            [$id, '.'],
+            false,
+            ['dontdie' => true]
+        );
+        $entry->set_sortorder(-1);
+        $this->assertFalse($ask());
+        $entry->set_sortorder(0);
+        $this->assertNull($ask(), 'Control: the same entry is reached when it is the notice\'s.');
+    }
+
+    /**
+     * What an area does not take is not added to it, not even for a moment, and the notice does not count on it.
+     */
+    public function test_what_an_area_does_not_take_is_not_added(): void {
+        global $CFG, $DB;
+
+        $author = $this->getDataGenerator()->create_user();
+        $role = $this->getDataGenerator()->create_role();
+        assign_capability('local/awareness:manage', CAP_ALLOW, $role, \context_system::instance()->id, true);
+        role_assign($role, $author->id, \context_system::instance()->id);
+        $this->setUser($author);
+        $CFG->maxbytes = 200;
+        $notice = $this->stored();
+        $id = (int) $notice->get('id');
+
+        $data = $this->submission('New', ['same.png' => 'New same', 'new.png' => str_repeat('Too long ', 30)], $notice);
+        // The only background picture is in a folder, which the field does not offer and a request can still post.
+        $this->fill_draft((int) $_REQUEST['bgimage'], ['folder/cover.png' => 'In a folder']);
+        $stored = null;
+        $met = failing_database::meets('insert', 'local_awareness_slides', function () use (&$stored): void {
+            $stored = $this->stored_rows()['files'];
+        }, fn() => helper::update_notice($notice, $data));
+
+        $this->assertTrue($met);
+        $this->assertNotContains('new.png', $stored, 'a file over the limit was stored');
+        $this->assertNotContains('cover.png', $stored);
+        $this->assertSame(0, (int) $DB->get_field('local_awareness', 'bgimage', ['id' => $id]), 'the notice counts on no picture');
+        $this->assertSame('', helper::get_bgimage_url($id));
+        $this->assertNotContains('new.png', $this->stored_rows()['files']);
+
+        // Control: the same pictures within the limits are taken.
+        $this->setAdminUser();
+        helper::update_notice(new awareness($id), $this->next(new awareness($id)));
+        $this->assertEquals(self::whole('New'), $this->served($id));
+    }
+
+    /**
+     * The page creates a notice and updates it: what the editor posts, up to the redirect after the save.
+     *
+     * The form is opened beside the page, because the page ends the process once it has printed it.
+     */
+    public function test_the_page_creates_and_updates_a_notice(): void {
+        $fields = $this->open_editor();
+        $fields['title'] = 'From the page';
+        $fields['content']['text'] = '<p><a href="https://example.com/">Policy</a></p>';
+        $this->post_page(['noticeid' => 0, 'action' => 'create'], $fields);
+        $notices = array_values(awareness::get_records());
+        $this->assertCount(1, $notices);
+        $this->assertSame('From the page', $notices[0]->get('title'));
+        $this->assertSame(1, (int) $notices[0]->get('enabled'), 'the notice was left a draft');
+        $this->assertStringContainsString('data-linkid', $notices[0]->get('content'));
+
+        $id = (int) $notices[0]->get('id');
+        $fields = $this->open_editor(new awareness($id));
+        $this->assertSame('From the page', $fields['title']);
+        $fields['title'] = 'Changed';
+        $this->post_page(['noticeid' => $id, 'action' => 'edit'], $fields);
+        $this->assertSame(['Changed'], array_map(
+            static fn(awareness $notice): string => $notice->get('title'),
+            array_values(awareness::get_records())
+        ));
+    }
+
+    /**
+     * Post the editor to editnotice.php, which must save and redirect.
+     *
+     * @param array $get The address's parameters.
+     * @param array $fields The form's fields.
+     */
+    private function post_page(array $get, array $fields): void {
+        global $CFG;
+        require_once($CFG->libdir . '/adminlib.php');
+        // The admin tree is cached for the process and says who may open the page.
+        admin_get_root(true, false);
+
+        // A form the page refused would be printed again, and end the process: asked here first.
+        $this->post_editor($fields, $get['noticeid'] > 0 ? new awareness($get['noticeid']) : null);
+        notice_form::mock_submit($fields);
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_GET = $get;
+        $_REQUEST = $_POST + $get;
+        $ended = null;
+        ob_start();
+        try {
+            require(__DIR__ . '/fixtures/editnotice_request.php');
+        } catch (\moodle_exception $e) {
+            $ended = $e->errorcode;
+        } finally {
+            ob_end_clean();
+        }
+        $this->assertSame('redirecterrordetected', $ended, 'the page did not save');
     }
 
     /**
@@ -326,7 +511,7 @@ final class notice_save_test extends \advanced_testcase {
         $before = (int) $file('same.png')->get_id();
 
         helper::update_notice($notice, $this->next($notice));
-        $this->assertSame('New same', $file('same.png')->get_content());
+        $this->assertSame('New same', self::text_of($file('same.png')));
         $this->assertSame($before, (int) $file('same.png')->get_id(), 'the picture was removed and added again');
     }
 
@@ -397,27 +582,20 @@ final class notice_save_test extends \advanced_testcase {
         string $table,
         string $name
     ): void {
-        global $PAGE;
-
-        $PAGE->set_url('/local/awareness/editnotice.php');
         $notice = $this->stored();
         $id = (int) $notice->get('id');
         $next = $this->next($notice);
         $shown = null;
         $met = failing_database::meets($verb, $table, function () use ($id, &$shown): void {
             $posted = [$_POST, $_REQUEST];
-            [$_POST, $_REQUEST] = [[], []];
-            $form = new notice_form(null, ['persistent' => new awareness($id), 'id' => $id]);
-            $mform = (new \ReflectionProperty(\moodleform::class, '_form'))->getValue($form);
-            $shown = [(string) $mform->getElement('title')->getValue(), (int) $mform->getElement('enabled')->getValue()[0]];
+            $shown = $this->open_editor(new awareness($id));
             [$_POST, $_REQUEST] = $posted;
         }, fn() => helper::update_notice($notice, $next));
 
         $this->assertTrue($met, 'nobody opened the editor');
-        $this->assertSame([$name, 1], $shown, 'the editor says the notice is off');
-        $later = $this->next($notice);
-        $later->enabled = $shown[1];
-        helper::update_notice(new awareness($id), $later);
+        $this->assertSame([$name, '1'], [$shown['title'], $shown['enabled']], 'the editor says the notice is off');
+        $later = new awareness($id);
+        helper::update_notice($later, $this->next($later, ['enabled' => $shown['enabled']]));
         $this->assertTrue($this->served($id)['live'], 'a notice nobody switched off is off');
     }
 
@@ -429,21 +607,29 @@ final class notice_save_test extends \advanced_testcase {
 
         $course = $this->getDataGenerator()->create_course();
         $scope = author_scope::course((int) $course->id);
-        helper::create_new_notice($this->submission('Old', ['same.png' => 'Old same', 'old.png' => 'Old only']), $scope);
-        helper::create_new_notice((object) ['title' => 'Beside', 'content' => '<p>Read it.</p>'], $scope);
-        $notice = awareness::get_record(['title' => 'Old']);
+        $notice = $this->stored($scope);
+        $beside = $this->post_editor(array_replace_recursive($this->open_editor(null, $scope), [
+            'title' => 'Beside',
+            'content' => ['text' => '<p>Read it.</p>'],
+        ]), null, $scope);
+        helper::create_new_notice($beside, $scope);
         $next = $this->next($notice);
-        $refused = null;
-        $met = failing_database::meets('insert', 'files', function () use ($course, &$refused): void {
-            try {
-                helper::purge_course_notices((int) $course->id);
-            } catch (\moodle_exception $e) {
-                $refused = $e->errorcode;
-            }
+        $sink = $this->redirectEvents();
+        $purged = null;
+        $met = failing_database::meets('insert', 'files', static function () use ($course, &$purged): void {
+            $purged = helper::purge_course_notices((int) $course->id);
         }, fn() => helper::update_notice($notice, $next));
 
         $this->assertTrue($met, 'the course was not deleted meanwhile');
-        $this->assertSame('locktimeout', $refused, 'the notice was deleted under the save');
+        $this->assertSame(1, $purged, 'the notice was deleted under the save');
+        $left = array_values(array_filter(
+            $sink->get_events(),
+            static fn($event): bool => $event instanceof event\awareness_left_behind
+        ));
+        $this->assertCount(1, $left, 'an administrator is not told of the notice that stayed');
+        $this->assertSame((int) $notice->get('id'), (int) $left[0]->objectid);
+        $this->assertSame(['courseid' => (int) $course->id, 'reason' => 'locktimeout'], $left[0]->other);
+        $this->assertStringContainsString((string) $course->id, $left[0]->get_description());
         $this->assertFalse($DB->record_exists('local_awareness', ['title' => 'Beside']), 'a busy notice kept the others');
         $this->assertSame('New', awareness::get_record(['id' => $notice->get('id')])->get('title'));
 
@@ -473,6 +659,7 @@ final class notice_save_test extends \advanced_testcase {
     #[DataProvider('verb_provider')]
     public function test_a_notice_being_created_is_held(string $verb): void {
         set_config('allow_delete', 1, 'local_awareness');
+        $data = $this->submission('New', ['same.png' => 'New same', 'new.png' => 'New only']);
         $refused = null;
         $live = null;
         $met = failing_database::meets('insert', 'local_awareness_slides', function () use ($verb, &$refused, &$live): void {
@@ -483,7 +670,7 @@ final class notice_save_test extends \advanced_testcase {
             } catch (\moodle_exception $e) {
                 $refused = $e->errorcode;
             }
-        }, fn() => helper::create_new_notice($this->submission('New', ['same.png' => 'New same', 'new.png' => 'New only'])));
+        }, fn() => helper::create_new_notice($data));
 
         $this->assertTrue($met, 'nobody came in');
         $this->assertFalse($live, 'readers are shown a half-written notice');
@@ -519,7 +706,7 @@ final class notice_save_test extends \advanced_testcase {
         $this->assertCount(1, $created, 'a draft is in the list and the log does not say whose');
 
         // Control: the author opens it and saves it.
-        helper::update_notice($notice, $this->submission('New', ['same.png' => 'New same', 'new.png' => 'New only']));
+        helper::update_notice($notice, $this->next($notice));
         $this->assertEquals(self::whole('New'), $this->served((int) $notice->get('id')));
     }
 
@@ -527,15 +714,14 @@ final class notice_save_test extends \advanced_testcase {
      * A notice asked to be off is off, and a save that says nothing of it keeps the state.
      */
     public function test_the_state_is_the_author_s(): void {
-        $off = $this->submission('Off', []);
-        $off->enabled = 0;
-        helper::create_new_notice($off);
+        helper::create_new_notice($this->submission('Off', [], null, ['enabled' => 0]));
         $notice = awareness::get_record(['title' => 'Off']);
         $this->assertSame(0, (int) $notice->get('enabled'));
 
+        // The form always says; a caller without one may not.
         foreach ([0, 1] as $state) {
             $state === 1 ? helper::enable_notice($notice) : helper::disable_notice($notice);
-            $silent = $this->submission("Still {$state}", []);
+            $silent = $this->submission("Still {$state}", [], $notice);
             unset($silent->enabled);
             helper::update_notice($notice, $silent);
             $this->assertSame($state, (int) (new awareness($notice->get('id')))->get('enabled'));
@@ -550,19 +736,19 @@ final class notice_save_test extends \advanced_testcase {
      * A picture pasted from another editor is the notice's own, in the first text stored and in the last.
      */
     public function test_a_picture_pasted_from_another_editor_leaves_no_draft_address(): void {
-        $other = $this->draft(['pasted.png' => 'Pasted']);
+        $other = file_get_unused_draft_itemid();
+        $this->fill_draft($other, ['pasted.png' => 'Pasted']);
         $address = \moodle_url::make_draftfile_url($other, '/', 'pasted.png')->out(false);
-        $make = function (string $title) use ($address): \stdClass {
-            $data = $this->submission($title, []);
-            $data->content = '<p><img src="' . $address . '" alt=""></p>';
-            return $data;
-        };
+        $make = fn(string $title): \stdClass => $this->submission($title, [], null, [
+            'content' => ['text' => '<p><img src="' . $address . '" alt=""></p>'],
+        ]);
 
         // Stopped right after its first write, a creation has stored the text once.
+        $half = $make('Half');
         $this->assertTrue(failing_database::stops(
             'insert',
             'local_awareness_slides',
-            fn() => helper::create_new_notice($make('Half'))
+            fn() => helper::create_new_notice($half)
         ));
         $this->assertStringNotContainsString('draftfile.php', awareness::get_record(['title' => 'Half'])->get('content'));
 
@@ -580,17 +766,28 @@ final class notice_save_test extends \advanced_testcase {
         $ids = static fn(): array => array_map(static fn(slide $slide): int => (int) $slide->get('id'), slide::for_notice($id));
         $before = $ids();
 
-        $same = $this->next($notice);
-        $same->slide_image[0] = $this->draft(['slide.png' => 'Old slide']);
-        helper::update_notice($notice, $same);
+        // The captions alone, in an editor whose pictures nobody touched.
+        $fields = $this->open_editor($notice);
+        $fields['slide_caption'] = ['New one', 'New two'];
+        helper::update_notice($notice, $this->post_editor($fields, $notice));
         $this->assertSame($before, $ids(), 'a slide whose picture stayed was replaced');
         $captions = array_map(static fn(slide $slide): ?string => $slide->get('caption'), slide::for_notice($id));
         $this->assertSame(['New one', 'New two'], $captions);
 
-        $video = $this->next($notice);
-        $video->slide_media = [slide::MEDIA_VIDEO, slide::MEDIA_IMAGE];
-        $video->slide_videourl = ['https://example.com/v.mp4', ''];
-        helper::update_notice($notice, $video);
+        // Switched to a video whose link is still to come: the picture is not what the author chose.
+        $notice->read();
+        $fields = $this->open_editor($notice);
+        $fields['slide_media'][0] = slide::MEDIA_VIDEO;
+        helper::update_notice($notice, $this->post_editor($fields, $notice));
+        $shows = slide::for_notice($id)[0]->get_mediatype();
+        $this->assertSame(slide::MEDIA_TEXT, $shows, 'the slide still shows the picture it had');
+
+        helper::update_notice($notice, $this->next($notice));
+        $before = $ids();
+        $fields = $this->open_editor($notice);
+        $fields['slide_media'][0] = slide::MEDIA_VIDEO;
+        $fields['slide_videourl'][0] = 'https://example.com/v.mp4';
+        helper::update_notice($notice, $this->post_editor($fields, $notice));
         $slides = slide::for_notice($id);
         $this->assertSame(slide::MEDIA_VIDEO, $slides[0]->get_mediatype(), 'the slide still shows the picture it had');
         $this->assertSame($before[1], (int) $slides[1]->get('id'), 'the slide beside it was replaced');

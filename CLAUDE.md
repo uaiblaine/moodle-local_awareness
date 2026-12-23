@@ -262,21 +262,29 @@ Behat site fails every scenario on the same core locator and looks like your bug
   `refresh()` is never called with it held: a lock is not taken twice by one request.
   `notice_writes_lock_test` pins the first, `notice_external_test` the second.
 
-- **A notice is whole at every moment of its save** (`local\notice_save`): files under new paths and new
-  slides are added first, the slides parked under the NEGATIVE of the notice's id; then links, slides and
-  the row change in one transaction, with no file in it; then what only the old notice used is removed.
-  An update never switches the notice off: another author's editor would show "No" and save it, and a
-  reader's answer would be refused. A slide whose picture changes is a new slide, because the picture is
-  filed under its id. A file whose path stays (a picture uploaded again under its name, the background
-  image) is replaced right after the rows, in place; that is the one moment that mixes the two. A
-  creation is inserted switched off and with its lock already held. A new part of a notice is placed in
-  one of the three steps. `notice_save_test` stops a save at each write and lets a reader, another
-  editor and a course deletion in between.
+- **A notice is whole at every moment of its save** (`local\notice_save`): what is new is added first,
+  PARKED (files with a sort order below zero, slides under the NEGATIVE of the notice's id); then links,
+  slides, the row and which files are parked change in one transaction, with no file content in it; then
+  what is parked goes. Parked means stored and nobody's: every reader of the `content` and `bgimage` areas
+  asks `notice_save::is_the_notices()`, and an editor opens them through `notice_save::open_area()`, never
+  `file_prepare_draft_area()`, or what a killed save left comes back. An update never switches the notice
+  off: another author's editor would show "No" and save it, and a reader's answer would be refused. A
+  slide whose picture changes is a new slide, because the picture is filed under its id. A picture
+  uploaded again under its name is replaced right after the rows, in place; that is the one moment that
+  mixes the two. A creation is inserted switched off and with its lock already held. What an area takes
+  is asked of `accepted_files()`, before anything is stored. A new part of a notice is placed in one of
+  the three steps. `notice_save_test` stops and kills a save at each write.
+
+- **A save is tested with data the editor's form made**, through `tests/fixtures/editor_submission.php`
+  (open, change, post), never with an object put together by hand: `get_data()` adds `id = 0` on a
+  create, and with every suite building its own data no creation worked in the editor and all were green.
+  `notice_save_test::test_the_page_creates_and_updates_a_notice` runs the page itself.
 
 - **A deletion runs the other way** (`helper::purge_notice()`): the notice is withdrawn first, which is
   logged as a disable, and its row goes last, because everything else is found through it
-  (`interrupted_deletion_test`). A course deletion takes each notice's lock and reports the ones that
-  stayed busy, after the others went.
+  (`interrupted_deletion_test`). A course deletion takes each notice's lock; one it cannot delete does not
+  keep the course, and is logged as `awareness_left_behind`, in the system context, where an
+  administrator reads the log: `debugging()` says nothing on a production site.
 
 - **`core\persistent` never checks a length**, so a text longer than its column is a database error in
   the middle of a save. `local\text_limit` reads the limits from the columns; the form asks it for the

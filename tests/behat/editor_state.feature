@@ -67,3 +67,32 @@ Feature: The editor tells the truth about a notice that reaches nobody
     And I press "Save changes"
     Then I should see "The notice does not exist"
     And I should not see "Stale copy edited"
+
+  Scenario: A notice written in the editor is saved, and so is the next one, and a user reads it
+    # The only scenario that creates a notice through the form: every other one edits a notice a
+    # step made, and none of them noticed when the form could no longer create one.
+    Given the following "users" exist:
+      | username | firstname | lastname | email                      |
+      | bilbo    | Bilbo     | Baggins  | bilbo@westfarthing.invalid |
+    When I navigate to "Awareness > Manage" in site administration
+    And I click on "Create new notice" "link"
+    And I set the field "Title" to "Library hours"
+    And I set the field "Content" to "The library closes at four."
+    And I press "Save changes"
+    Then "Library hours" "table_row" should exist
+    When I click on "Create new notice" "link"
+    And I click on "Expand all" "link"
+    And I set the field "Title" to "Canteen hours"
+    And I set the field "Content" to "The canteen opens at noon."
+    And I set the field "Enable notice" to "No"
+    And I press "Save changes"
+    Then "Canteen hours" "table_row" should exist
+    And "Library hours" "table_row" should exist
+    # Enabled only now: a notice opens over the page it is shown on, the list included.
+    And the following config values are set as admin:
+      | enabled | 1 | local_awareness |
+    And I log out
+    When I log in as "bilbo"
+    And I am on site homepage
+    Then I should see "The library closes at four."
+    And I should not see "The canteen opens at noon."
