@@ -47,6 +47,7 @@ $string['audience:rule:reqcourse'] = 'Has not completed required course';
 $string['audience:rules_too_many'] = 'Too many filter rules to estimate automatically — click "Calculate reach" to run on demand.';
 $string['audience:state:auto_pending'] = 'Computing — refreshing as you change the filters…';
 $string['audience:state:cached'] = 'Result computed at {$a}.';
+$string['audience:state:changed'] = 'The rules changed after this number was calculated. Click "Calculate reach" to update it.';
 $string['audience:state:error'] = 'Estimate failed: {$a}';
 $string['audience:state:error_noanswer'] = 'the server did not return an answer.';
 $string['audience:state:idle'] = 'Reach has not been calculated yet.';
@@ -138,6 +139,11 @@ $string['event:estimateaudience'] = 'Audience estimate requested';
 $string['event:reset'] = 'Notice reset';
 $string['event:update'] = 'Notice updated';
 $string['filter_category'] = 'Category';
+$string['filter_category_help'] = 'Limits the notice to courses that are directly in the selected categories.
+
+A course in a subcategory does not count: select the subcategory as well. The list shows each category\'s full path, so two categories with the same name can be told apart.
+
+**Example**: with "Sciences" selected, the notice is shown in the courses of "Sciences" and not in those of "Sciences / Biology".';
 $string['filter_competency'] = 'Competencies';
 $string['filter_competency_add'] = 'Add competencies';
 $string['filter_competency_help'] = 'Filters this notification based on the user’s competency proficiency. This filter only works on course pages (requires course context).
@@ -183,6 +189,8 @@ When to use each one:
 It changes nothing while no role is selected. The guest user counts as holding neither default role.';
 $string['filter_theme'] = 'Theme';
 $string['filters'] = 'Filters';
+$string['manage:actions:menu'] = 'Actions for {$a}';
+$string['manage:actions:named'] = '{$a->action}: {$a->title}';
 $string['manage:empty:filtered'] = 'No notices match these filters.';
 $string['manage:empty:none'] = 'No notices have been created yet.';
 $string['manage:filter:clear'] = 'Clear filters';
@@ -193,6 +201,7 @@ $string['manage:filter:status:clash'] = 'Competing';
 $string['manage:filter:validity:all'] = 'All';
 $string['manage:lede'] = 'Modal notices shown to users when the rules match.';
 $string['manage:lede:course'] = 'Notices shown on this course\'s pages, to whoever can open them. A course notice appears nowhere else.';
+$string['manage:loaderror'] = 'The list could not be updated. The notices below may not match the filters.';
 $string['manage:resultcount'] = 'Notices found: {$a}';
 $string['manage:scope:course'] = 'Course: {$a}';
 $string['manage:scope:orphan'] = 'A course that no longer exists';
@@ -206,16 +215,34 @@ $string['message:audience_ready:subject'] = 'Audience estimate ready: {$a->title
 $string['messageprovider:audience_estimate_ready'] = 'Audience estimate finished';
 $string['modal:checkboxtext'] = 'I have read and understand the notice.';
 $string['notice:activefrom'] = 'Active from';
-$string['notice:activefrom_help'] = 'The time and date from which the message will be active .';
+$string['notice:activefrom_help'] = 'The date and time from which the notice is shown.
+
+Before it, the notice is in the list as "Scheduled" and nobody sees it. It must be earlier than "Expiry".
+
+**Example**: to announce a maintenance planned for Friday from Monday on, set Monday, 08:00. The time is in your own time zone.';
 $string['notice:animation'] = 'Entrance animation';
 $string['notice:animation:fade'] = 'Fade';
 $string['notice:animation:none'] = 'None';
 $string['notice:animation:slide'] = 'Slide';
 $string['notice:animation:spring'] = 'Spring';
 $string['notice:animation:zoom'] = 'Zoom';
-$string['notice:animation_help'] = 'How the dialogue arrives on the screen. Slide comes in from the edge nearest its position; a centred dialogue slides down from the top.
+$string['notice:animation_help'] = 'How the dialogue arrives on the screen.
 
-A reader who has asked their device for reduced motion sees a plain fade whatever is chosen here.';
+- **None**: it appears at once.
+- **Fade**: it becomes visible gradually.
+- **Slide**: it comes in from the edge nearest its position, and from the top when it is centred.
+- **Zoom**: it grows into place.
+- **Spring**: it grows into place and settles with a small bounce.
+
+When to use each one:
+
+- A notice shown often, or a serious message: **None** or **Fade**.
+- A Card or a Banner: **Slide**, which shows where it came from.
+- A celebration or an invitation: **Zoom** or **Spring**.
+
+**Example**: a Banner at the bottom with **Slide** rises from the bottom edge.
+
+A reader whose device asks for reduced motion sees a plain fade, whatever is chosen here.';
 $string['notice:audience'] = 'Target audience';
 $string['notice:audience:cohorts'] = 'Cohorts: {$a}';
 $string['notice:audience:computed'] = 'Computed {$a}';
@@ -238,13 +265,21 @@ $string['notice:bgimage_help'] = 'Upload an image for the dialogue. What it beco
 $string['notice:cohort'] = 'Cohort';
 $string['notice:cohort:all'] = 'All users';
 $string['notice:content'] = 'Content';
-$string['notice:content_help'] = 'What the dialogue says. Optional for the Image layout, which shows the image alone: there, what you write is read to screen-reader users as the image\'s description and shown to nobody else.';
+$string['notice:content_help'] = 'What the dialogue says.
+
+- The Image layout shows only the image: there, what you write is optional and is read to screen-reader users as the image\'s description.
+- An H5P package placed here can be opened by any logged-in user who has its address, also when the notice is not aimed at them, is disabled or has expired. Do not put restricted material in one.';
 $string['notice:create'] = 'Create new notice';
 $string['notice:delete'] = 'Delete notice';
 $string['notice:disable'] = 'Disable notice';
 $string['notice:enable'] = 'Enable notice';
 $string['notice:expiry'] = 'Expiry';
-$string['notice:expiry_help'] = 'The time and date the messages expires and will not be shown to users anymore.';
+$string['notice:expiry:notafterstart'] = 'The expiry must be later than "Active from", or the notice is never shown.';
+$string['notice:expiry_help'] = 'The date and time from which the notice is no longer shown.
+
+After it, the notice stays in the list as "Expired", with its reports, until somebody deletes it. To show it again, move this date and save. It must be later than "Active from".
+
+**Example**: for a maintenance that ends on Saturday at 12:00, set Saturday, 12:00.';
 $string['notice:groups'] = 'Groups';
 $string['notice:groups:all'] = 'Everyone in the course';
 $string['notice:groups:own'] = 'Choose at least one of your groups';
@@ -257,25 +292,45 @@ $string['notice:insistence:notforlayout'] = 'The {$a} layout has no room for the
 $string['notice:insistence:onlyinformational'] = 'The {$a} layout shows a close button and nothing else, so it can only be Informational.';
 $string['notice:insistence_help'] = 'How hard the notice is to get past, and what the reader may do instead of accepting it.
 
-Informational: the reader can dismiss it, including by clicking outside it, and the dismissal is
-recorded.
+- **Informational**: the reader can close it, also by clicking outside it or pressing Escape. The dismissal is recorded.
+- **Blocking**: clicking outside it or pressing Escape does not close it. The reader chooses "Accept" or "Not now", and a notice that was not accepted is shown again.
+- **Must acknowledge**: as Blocking, and the acknowledgement box must be ticked before "Accept" becomes available.
 
-Blocking: it cannot be dismissed by clicking outside it or by pressing Escape. The reader either
-accepts it or chooses Not now, and a notice that was not accepted is shown again.
+When to use each one:
 
-Must acknowledge: as Blocking, and the acknowledgement box must be ticked before Accept becomes
-available.
+- News, an event or a reminder: **Informational**.
+- A change that everybody must take notice of: **Blocking**.
+- A policy whose acceptance you may have to show later: **Must acknowledge**.
 
-No level logs the reader out.';
+**Example**: a new privacy policy as **Must acknowledge** lists in the report who ticked the box and when.
+
+Some layouts do not accept every level. No level ends the reader\'s session.';
 $string['notice:modal_dimension_invalid'] = 'Invalid value. Use a number followed by px, %, vw, or vh (e.g. 600px, 80%, 50vw).';
 $string['notice:modal_height'] = 'Modal height';
 $string['notice:modal_height_help'] = 'Custom height for the notice modal. Accepted formats: pixels (e.g. 400px), percentage (e.g. 70%), or viewport height (e.g. 50vh). Leave empty for default size.';
 $string['notice:modal_width'] = 'Modal width';
-$string['notice:modal_width_help'] = 'Custom width for the notice modal. Accepted formats: pixels (e.g. 600px), percentage (e.g. 80%), or viewport width (e.g. 50vw). Leave empty for default size.';
+$string['notice:modal_width_help'] = 'The width of the dialogue. Leave it empty for the layout\'s own width.
+
+- Pixels, such as 600px.
+- A percentage of the window, such as 80% or 50vw.
+
+The dialogue is never wider than the reader\'s screen. On a phone the width is not used, and the dialogue takes the screen.
+
+**Example**: 900px for a notice with a wide table.
+
+It is used by the Classic, Hero image, Split, Video and Carousel layouts. The others have a width of their own.';
 $string['notice:notice'] = 'Notice';
 $string['notice:pathmatch:anywhere'] = 'Anywhere on the site';
 $string['notice:perpetual'] = 'Is perpetual';
-$string['notice:perpetual_help'] = 'When set to yes, the notice will always be displayed (unless disabled). If set to no, a date and time range for the notice must be specified';
+$string['notice:perpetual_help'] = 'Whether the notice is shown without an end date.
+
+- **Yes**: it is shown until somebody disables or deletes it. "Active from" and "Expiry" are not used.
+- **No**: it is shown only between "Active from" and "Expiry".
+
+When to use each one:
+
+- A policy that every new user must read: **Yes**.
+- A maintenance, an event or a deadline: **No**, so that nobody has to remember to take it down.';
 $string['notice:position'] = 'Position on the screen';
 $string['notice:position:bottom'] = 'Bottom';
 $string['notice:position:bottomend'] = 'Bottom end';
@@ -287,16 +342,37 @@ $string['notice:position:onlyedges'] = 'The {$a} layout is a strip against the t
 $string['notice:position:top'] = 'Top';
 $string['notice:position:topend'] = 'Top end';
 $string['notice:position:topstart'] = 'Top start';
-$string['notice:position_help'] = 'Where the dialogue sits. Start and end follow the reading direction: start is the left in a left-to-right language and the right in a right-to-left one.
+$string['notice:position_help'] = 'Where the dialogue sits on the screen.
 
-The four corners are for the Card layout alone; a wider dialogue sits centred or against the top or bottom edge. The Full screen layout covers the screen and has no position.';
+- **Centre**: in the middle of the window.
+- **Top** and **Bottom**: against that edge.
+- **Top start**, **Top end**, **Bottom start** and **Bottom end**: the four corners, for the Card layout only. Start is the side where reading begins: the left in English.
+
+When to use each one:
+
+- A message to be read before anything else: **Centre**.
+- A short warning that leaves the page visible: **Top** or **Bottom**.
+- A reminder out of the way: a corner, with the Card layout.
+
+**Example**: a Card at **Bottom end** for an event invitation.
+
+The Banner layout accepts only **Top** and **Bottom**. The Full screen layout has no position.';
 $string['notice:preview'] = 'Preview the modal';
 $string['notice:reqcourse'] = 'Requires course completion';
 $string['notice:reqcourse:thiscourse'] = 'This course';
 $string['notice:reqcourse_help'] = 'Show the notice only to users who have not yet completed the selected course. It is an audience rule, not a display frequency: how often the notice reappears is set by the reset interval, and someone who completes the course stops seeing it.';
 $string['notice:reset'] = 'Ask everyone again';
 $string['notice:resetinterval'] = 'Reset every';
-$string['notice:resetinterval_help'] = 'The notice will be displayed to user again once the specified period elapses.';
+$string['notice:resetinterval_help'] = 'How long after a reader closed or accepted the notice it is shown to them again.
+
+- With 0, it is not repeated.
+- With a period, an acceptance also stops counting once the period has passed, and the reader is asked again.
+
+Saving, resetting or enabling the notice also shows it again to everybody.
+
+**Example**: 365 days for a policy that must be accepted every year.
+
+It cannot be changed when a required course is selected.';
 $string['notice:scope:thiscourse'] = 'This notice appears on this course\'s main page, to anyone who can open it. Add a role, cohort or group rule to narrow it further; category, theme and course format filters do not apply, and the page it fires on is not yours to change.';
 $string['notice:scope:thiscourse:label'] = 'Reach';
 $string['notice:slide:add'] = 'Add {$a} slides';
@@ -327,7 +403,7 @@ $string['notice:template:card:desc'] = 'Compact, usually in a corner. It has no 
 $string['notice:template:carousel'] = 'Carousel';
 $string['notice:template:carousel:desc'] = 'One image or video per slide, with arrows and a caption.';
 $string['notice:template:classic'] = 'Classic';
-$string['notice:template:classic:desc'] = 'A header, the content and a footer. What every notice was before layouts existed.';
+$string['notice:template:classic:desc'] = 'A header, the content and a footer.';
 $string['notice:template:fullscreen'] = 'Full screen';
 $string['notice:template:fullscreen:desc'] = 'Covers the whole window, for a long text such as a policy. It has no position.';
 $string['notice:template:hero'] = 'Hero image';
@@ -340,31 +416,33 @@ $string['notice:template:split'] = 'Split';
 $string['notice:template:split:desc'] = 'The uploaded image as a panel beside the text.';
 $string['notice:template:video'] = 'Video';
 $string['notice:template:video:desc'] = 'A player built from the video link, in place of the image band.';
-$string['notice:template_help'] = 'The shape of the dialogue the reader sees. Every layout is a real dialogue: it dims the page behind it, keeps the keyboard inside it and is announced as a dialogue by a screen reader, whatever its size.
+$string['notice:template_help'] = 'The shape of the dialogue the reader sees. Whatever the shape, it dims the page behind it and keeps the keyboard inside it.
 
-Classic: a header, the content and a footer. What every notice was before layouts existed.
+- **Classic**: a header, the content and a footer.
+- **Hero image**: the uploaded image as a band across the top, with the title over it.
+- **Split**: the uploaded image as a panel beside the text. Without an image, the panel takes the site\'s colour.
+- **Minimal**: a narrow box with the title, the text and the buttons. It cannot be "Must acknowledge".
+- **Full screen**: covers the whole window. It has no position.
+- **Card**: a compact box, usually in a corner. It cannot be "Must acknowledge".
+- **Banner**: a strip against the top or the bottom edge, with the title, the first line of the text and a close button. Informational only.
+- **Image**: the uploaded image alone, with a close button at its corner. The title and the text are read by screen readers and not shown. Informational only.
+- **Video**: a player for the video link, in place of the image band. The site\'s multimedia filter decides what plays.
+- **Carousel**: one image or video per slide, with arrows and a caption.
 
-Hero image: the uploaded image as a band across the top, with the title over it.
+When to use each one:
 
-Split: the uploaded image as a panel beside the text; without an image the panel takes the site\'s colour.
+- Most messages: **Classic**, or **Hero image** and **Split** when there is a picture.
+- A short message that should not cover the page: **Card**, **Minimal** or **Banner**.
+- A long text, such as a policy: **Full screen**.
+- A poster that already carries its text: **Image**.
+- A recorded message: **Video**. Several topics in one notice: **Carousel**.
 
-Minimal: a narrow box with no chrome, for a short message. It has no room for the acknowledgement box, so it cannot be Must acknowledge.
-
-Full screen: covers the whole window, for long texts such as a policy the reader must scroll through. It has no position.
-
-Card: a compact box, usually in a corner, for a short message with one action. It has no room for the acknowledgement box, so it cannot be Must acknowledge.
-
-Banner: a one-line strip against the top or the bottom edge, with the title, the first line of the text and a close. Informational only.
-
-Image: the uploaded image alone, with a close button floating at its corner. The title names it for screen readers and the text, if any, describes it; neither is shown. Informational only.
-
-Video: a player built from the video link in place of the image band. The site\'s multimedia filter decides what plays.
-
-Carousel: one image or video per slide, with arrows and a caption, from the slides below.';
+**Example**: a maintenance warning as a **Banner** at the top, and the new terms of use as **Full screen**.';
 $string['notice:title'] = 'Title';
 $string['notice:validity'] = 'Validity';
 $string['notice:validity:current'] = 'Current';
 $string['notice:validity:expired'] = 'Expired';
+$string['notice:validity:never'] = 'Never shown: check the dates';
 $string['notice:validity:permanent'] = 'Permanent';
 $string['notice:validity:scheduled'] = 'Scheduled';
 $string['notice:videourl'] = 'Video link';
@@ -475,9 +553,19 @@ $string['scope:unoffered:remove:everyone:course'] = 'Remove what I cannot see or
 $string['scope:unoffered:remove:everyone:site'] = 'Remove what I cannot see or what no longer exists. No other audience rule is left, so the notice will be shown to every user of the site, on every page its other rules allow.';
 $string['scope:unoffered:remove:site'] = 'Remove what I cannot see or what no longer exists. The notice may then be shown to more people or on more pages, or to every user of the site if no other audience rule is left.';
 $string['setting:allow_delete'] = 'Allow notice deletion';
-$string['setting:allow_deletedesc'] = 'Allow notice to be deleted';
+$string['setting:allow_deletedesc'] = 'Whether authors can delete a notice.
+
+- Enabled: the list offers "Delete" for each notice. A deleted notice no longer has reports, and with "Clean up info related to the deleted notice" enabled its views, acknowledgements and link clicks are deleted too.
+- Disabled: a notice can only be disabled, and its records are kept.
+
+Keep it disabled when acknowledgements are your proof that a policy was accepted.';
 $string['setting:allow_update'] = 'Allow notice update';
-$string['setting:allow_updatedesc'] = 'Allow notice to be updated';
+$string['setting:allow_updatedesc'] = 'Whether authors can change a notice after creating it.
+
+- Enabled: a notice can be edited. Every save shows it again to everybody and earlier acceptances stop counting as current.
+- Disabled: a saved notice can no longer be edited, only enabled, disabled or reset. For another text, create another notice.
+
+Disable it when the text people accepted must not change.';
 $string['setting:audience_sync_limit'] = 'Interactive audience estimate limit';
 $string['setting:audience_sync_limitdesc'] = 'On sites with at most this many users the audience estimate is interactive: the editor refreshes it as you change the filters, and "Calculate reach" answers immediately. Above it neither happens — the estimate runs only when you ask for it, in the background, and needs cron to be running. Raise it only after timing the estimate on your own site with your heaviest set of filters: it scans one row per user, so the cost grows with the size of the site. Set to 0 to never estimate interactively.';
 $string['setting:cleanup_deleted_notice'] = 'Clean up info related to the deleted notice';
@@ -485,7 +573,12 @@ $string['setting:cleanup_deleted_noticedesc'] = 'Requires "Allow notice deletion
 If enabled, other details related to the notice being deleted, such as hyperlinks, hyperlinks history, acknowledgement,
 user last view will also be deleted';
 $string['setting:enabled'] = 'Enabled';
-$string['setting:enableddesc'] = 'Enable site notice';
+$string['setting:enableddesc'] = 'Whether the site shows notices.
+
+- Enabled: each notice is shown to its audience.
+- Disabled: no notice is shown on any page, whatever its own state, and nothing is recorded. Notices can still be created and edited.
+
+Disabling it is the quickest way to stop every notice at once.';
 $string['setting:linkhistory_lifetime'] = 'Keep link-click history for';
 $string['setting:linkhistory_lifetimedesc'] = 'How long a record of a reader following a link inside a notice is kept. Keep for ever is the default, so upgrading discards nothing; choosing a period starts a nightly purge of anything older.';
 $string['setting:managenotice'] = 'Manage notice';

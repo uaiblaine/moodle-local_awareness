@@ -18,6 +18,7 @@ namespace local_awareness\form;
 
 use local_awareness\helper;
 use local_awareness\local\author_scope;
+use local_awareness\local\editor_state;
 use local_awareness\local\group_scope;
 use local_awareness\local\unoffered_values;
 use local_awareness\output\audience_panel;
@@ -418,6 +419,7 @@ class notice_form extends \core\form\persistent {
                 'noselectionstring' => get_string('all', 'local_awareness'),
             ]
         );
+        $mform->addHelpButton('filter_category', 'filter_category', 'local_awareness');
         $this->define_removal($mform, 'filter_category');
 
         // Course — AJAX autocomplete (avoids loading all courses at render time).
@@ -613,20 +615,38 @@ class notice_form extends \core\form\persistent {
         $mform->addHelpButton('perpetual', 'notice:perpetual', 'local_awareness');
         $mform->setDefault('perpetual', 1);
 
-        /*
-         * Computed, not a literal: a hardcoded stopyear silently stops accepting dates once it
-         * arrives, and the whole non-perpetual scheduling path goes with it.
-         */
-        $stopyear = (int) date('Y') + 10;
-        $activeoptions = ['startyear' => date("Y"), 'stopyear' => $stopyear];
+        $years = $this->offered_years();
+        $activeoptions = $years;
         $mform->addElement('date_time_selector', 'timestart', get_string('notice:activefrom', 'local_awareness'), $activeoptions);
         $mform->addHelpButton('timestart', 'notice:activefrom', 'local_awareness');
         $mform->hideIf('timestart', 'perpetual', 'eq', 1);
 
-        $expiryoptions = ['startyear' => date("Y"), 'stopyear' => $stopyear, 'defaulttime' => time() + HOURSECS];
+        $expiryoptions = $years + ['defaulttime' => time() + HOURSECS];
         $mform->addElement('date_time_selector', 'timeend', get_string('notice:expiry', 'local_awareness'), $expiryoptions);
         $mform->addHelpButton('timeend', 'notice:expiry', 'local_awareness');
         $mform->hideIf('timeend', 'perpetual', 'eq', 1);
+    }
+
+    /**
+     * The years the date fields list: from this one to ten years on, and the ones the notice holds.
+     *
+     * A year that is not listed is posted as another one, so a notice that started last year would
+     * move to this year when its title is edited. Computed, not literal: a fixed last year silently
+     * stops accepting dates once it arrives. In the author's calendar, which the lists are in.
+     *
+     * @return array The startyear and stopyear options of a date selector.
+     */
+    private function offered_years(): array {
+        $year = static fn(int $time): int => (int) usergetdate($time)['year'];
+        $years = [$year(time()), $year(time()) + 10];
+        foreach (['timestart', 'timeend'] as $field) {
+            $stored = (int) $this->get_persistent()->get($field);
+            if ($stored > 0) {
+                $years[] = $year($stored);
+            }
+        }
+
+        return ['startyear' => min($years), 'stopyear' => max($years)];
     }
 
     /**
@@ -806,7 +826,8 @@ class notice_form extends \core\form\persistent {
 
 
     /**
-     * Report every field the author scope corrects, and every layout rule broken, on its field.
+     * Report every field the author scope corrects, every layout rule broken, and dates no moment
+     * can satisfy, on the field.
      *
      * The pickers cannot validate their own values (see author_scope), so the same scope the
      * write path enforces is asked here first, where the answer reaches the author as an error on
@@ -851,7 +872,27 @@ class notice_form extends \core\form\persistent {
             $extra['filter_groups'] = get_string('scope:problem:filter_groups:own', 'local_awareness');
         }
 
-        return $extra + $this->validate_layout($data);
+        return $extra + $this->validate_window($data) + $this->validate_layout($data);
+    }
+
+    /**
+     * Refuse an expiry that is not after the start, which would save a notice nobody is ever shown.
+     *
+     * A perpetual notice posts the dates its choice hides and the save drops them, so they are not
+     * judged. An expiry already past is accepted: it is how an author ends a notice by hand.
+     *
+     * @param \stdClass $data The submitted data.
+     * @return array Element name => message.
+     */
+    private function validate_window(\stdClass $data): array {
+        if (!empty($data->perpetual)) {
+            return [];
+        }
+        $problems = editor_state::window_problems(1, (int) ($data->timestart ?? 0), (int) ($data->timeend ?? 0), time());
+
+        return in_array(editor_state::WINDOW_INVERTED, $problems, true)
+            ? ['timeend' => get_string('notice:expiry:notafterstart', 'local_awareness')]
+            : [];
     }
 
     /**

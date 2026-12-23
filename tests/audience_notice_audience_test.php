@@ -532,4 +532,109 @@ final class audience_notice_audience_test extends \advanced_testcase {
         $this->assertSame((int) $manager->id, (int) $own->get('userid'));
         $this->assertSame(2, $DB->count_records(audience_job::TABLE));
     }
+
+    /**
+     * A save lets the notice go before its audience is counted.
+     *
+     * Counting reads every user of the site, and whoever else acts on the notice would wait for it.
+     */
+    public function test_the_audience_is_counted_after_the_save_lets_the_notice_go(): void {
+        global $CFG;
+
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        set_config('allow_update', 1, 'local_awareness');
+        set_config('audience_sync_limit', 100000, 'local_awareness');
+        helper::create_new_notice($this->form_data(['title' => 'Counted']));
+        $notice = awareness::get_record(['title' => 'Counted']);
+        $id = (int) $notice->get('id');
+
+        $free = [];
+        $counting = $this->createStub(estimator::class);
+        $counting->method('estimate')->willReturnCallback(static function () use ($id, &$free): array {
+            $lock = \core\lock\lock_config::get_lock_factory('local_awareness_notice')->get_lock('notice' . $id, 0);
+            $free[] = (bool) $lock;
+            if ($lock) {
+                $lock->release();
+            }
+            return ['count' => 41, 'breakdown' => [], 'context_only_filters' => []];
+        });
+        \core\di::set(estimator::class, $counting);
+
+        $cohort = $this->getDataGenerator()->create_cohort();
+        $state = helper::update_notice($notice, $this->form_data(['title' => 'Counted', 'cohorts' => [(int) $cohort->id]]));
+
+        $this->assertSame([true], $free, 'the notice was held while its audience was counted');
+        $this->assertSame(notice_audience::STATE_CURRENT, $state);
+        $this->assertSame(41, (int) awareness::get_record(['id' => $id])->get('audiencecount'), 'the count was stored');
+    }
+
+    /**
+     * A count is stored only while no action holds the notice.
+     *
+     * An action writes the whole row it read, so a count stored between its read and its write was put
+     * back to the old one. Held by an action, the count is not stored and the author is told; once the
+     * notice is free it is.
+     */
+    public function test_a_count_is_not_stored_under_an_action_on_the_notice(): void {
+        global $CFG, $DB;
+
+        $CFG->lock_factory = '\\core\\lock\\db_record_lock_factory';
+        set_config('audience_sync_limit', 100000, 'local_awareness');
+        helper::create_new_notice($this->form_data(['title' => 'Counted']));
+        $notice = awareness::get_record(['title' => 'Counted']);
+        $id = (int) $notice->get('id');
+        $counting = $this->createStub(estimator::class);
+        $counting->method('estimate')->willReturn(['count' => 41, 'breakdown' => [], 'context_only_filters' => []]);
+        \core\di::set(estimator::class, $counting);
+        $row = $DB->get_record('local_awareness', ['id' => $id], '*', MUST_EXIST);
+        $this->assertNotEquals(41, $row->audiencecount, 'precondition');
+
+        $action = \core\lock\lock_config::get_lock_factory('local_awareness_notice')->get_lock('notice' . $id, 0);
+        $this->assertNotFalse($action, 'precondition: an action holds the notice');
+        $state = notice_audience::refresh($notice, true);
+        $after = $DB->get_record('local_awareness', ['id' => $id], '*', MUST_EXIST);
+        $action->release();
+        $this->assertEquals($row, $after, 'a count was stored under the action');
+        $this->assertSame(notice_audience::STATE_ERROR, $state, 'a count that was not stored is reported as one');
+
+        $this->assertSame(notice_audience::STATE_CURRENT, notice_audience::refresh($notice, true));
+        $this->assertSame(41, (int) $DB->get_field('local_awareness', 'audiencecount', ['id' => $id], MUST_EXIST));
+    }
+
+    /**
+     * The count of an earlier rule does not replace the count of the rule the notice has now.
+     *
+     * Counted outside the notice's lock, two saves may finish in the other order.
+     */
+    public function test_a_late_count_of_an_earlier_rule_does_not_replace_the_current_one(): void {
+        set_config('audience_sync_limit', 100000, 'local_awareness');
+        helper::create_new_notice($this->form_data(['title' => 'Counted']));
+        $notice = awareness::get_record(['title' => 'Counted']);
+        $id = (int) $notice->get('id');
+        $this->assertSame(notice_audience::STATE_CURRENT, notice_audience::state_of($notice), 'precondition');
+        $count = (int) $notice->get('audiencecount');
+        $job = static function (string $hash) use ($id): audience_job {
+            $job = new audience_job(0, (object) [
+                'jobid' => audience_job::new_jobid(),
+                'userid' => 2,
+                'noticeid' => $id,
+                'criteriahash' => $hash,
+                'criteria' => '{}',
+                'status' => audience_job::STATUS_READY,
+                'resultcount' => 41,
+                'timecompleted' => time(),
+            ]);
+            $job->create();
+            return $job;
+        };
+
+        notice_audience::record($job(estimator::hash(['cohorts' => [1]])));
+        $kept = new awareness($id);
+        $this->assertSame($count, (int) $kept->get('audiencecount'));
+        $this->assertSame(notice_audience::STATE_CURRENT, notice_audience::state_of($kept));
+
+        // The control: a count of the rule the notice has is stored.
+        notice_audience::record($job(notice_audience::hash_for($kept)));
+        $this->assertSame(41, (int) (new awareness($id))->get('audiencecount'));
+    }
 }

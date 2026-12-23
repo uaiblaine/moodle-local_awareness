@@ -311,6 +311,47 @@ final class motion_contract_test extends \basic_testcase {
     }
 
     /**
+     * On a narrow screen the banner breaks its line: title and close, then the text, then the buttons.
+     *
+     * On one line a phone showed the title and none of the text, and a title of some length pushed the
+     * close button out of the screen. The first half holds at every width: the title can shrink.
+     */
+    public function test_the_banner_can_be_read_on_a_narrow_screen(): void {
+        $css = $this->css();
+        $of = function (string $css, string $element): string {
+            $found = '';
+            foreach ($this->rules($css) as [$selector, $declarations]) {
+                if (preg_match('/^\.local-awareness-notice\.local-awareness-tpl-banner[ >]+\.' . $element . '$/', $selector)) {
+                    $found .= $declarations;
+                }
+            }
+            return $found;
+        };
+        $order = static fn(string $declarations): int => preg_match('/\border: (\d)/', $declarations, $match) ? (int) $match[1] : 0;
+
+        // Every narrow block of the sheet, and the sheet without them.
+        preg_match_all('/@media \(max-width: 40rem\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/', $css, $blocks);
+        $narrow = implode("\n", $blocks[1]);
+        $wide = str_replace($blocks[0], '', $css);
+
+        $this->assertStringContainsString('min-width: 0', $of($wide, 'modal-title'), 'a long title pushes the rest out');
+        $this->assertStringContainsString('nowrap', $of($wide, 'modal-body'), 'the strip is no longer one line');
+
+        $this->assertStringContainsString('flex-wrap: wrap', $of($narrow, 'modal-content'));
+        $this->assertStringContainsString('white-space: normal', $of($narrow, 'modal-body'));
+        foreach (['modal-body', 'modal-footer'] as $row) {
+            $this->assertStringContainsString('flex: 1 1 100%', $of($narrow, $row), "{$row} has no row of its own");
+        }
+        $orders = [
+            $order($of($wide, 'modal-title')),
+            $order($of($narrow, 'btn-close')),
+            $order($of($narrow, 'modal-body')),
+            $order($of($narrow, 'modal-footer')),
+        ];
+        $this->assertSame([1, 2, 3, 4], $orders, 'the close button leaves the first row');
+    }
+
+    /**
      * Every button and input of the dialogue shows a keyboard focus ring in the theme's colour.
      *
      * Core's button.btn-close:focus and input[type="checkbox"]:focus zero the outline at (0,2,1),
@@ -337,7 +378,7 @@ final class motion_contract_test extends \basic_testcase {
                 if (preg_match('/(^|[;\s])outline\s*:\s*(0|none)\b/', $declarations)) {
                     $zeroed[] = $selector;
                 }
-                $ring = preg_match('/(^|[;\s])outline\s*:\s*[2-9]px solid var\(--la-brand\)/', $declarations);
+                $ring = preg_match('/(^|[;\s])outline\s*:\s*[2-9]px solid var\(--la-focus\)/', $declarations);
                 if ($ring && preg_match('/\b(button|input):focus-visible$/', $selector, $element)) {
                     $rings[$element[1]][] = $selector;
                 }
@@ -347,7 +388,7 @@ final class motion_contract_test extends \basic_testcase {
         $this->assertGreaterThan(0, $focusrules, 'no dialogue focus rule found; the scan is blind');
         $this->assertSame([], $zeroed, 'these dialogue focus rules remove the outline');
         foreach (['button', 'input'] as $element) {
-            $this->assertNotEmpty($rings[$element] ?? [], "no rule outlines a focused {$element} of the dialogue in --la-brand");
+            $this->assertNotEmpty($rings[$element] ?? [], "no rule outlines a focused {$element} of the dialogue in --la-focus");
             foreach ($rings[$element] as $selector) {
                 $this->assertSame(
                     1,

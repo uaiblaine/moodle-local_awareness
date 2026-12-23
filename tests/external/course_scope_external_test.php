@@ -40,6 +40,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(\local_awareness\external\search_roles::class)]
 #[CoversClass(\local_awareness\external\check_collision::class)]
 #[CoversClass(\local_awareness\external\render_notice::class)]
+#[CoversClass(\local_awareness\external\preview_notice::class)]
 final class course_scope_external_test extends \advanced_testcase {
     /** @var \stdClass The author's course. */
     private \stdClass $mine;
@@ -361,6 +362,32 @@ final class course_scope_external_test extends \advanced_testcase {
             $this->assertStringContainsString('Read me', $cleaned);
             $this->assertStringContainsString('<script>', $content($site), "a site notice is not cleaned for {$who}");
         }
+    }
+
+    /**
+     * The editor's preview cleans a course notice for a site manager, as the list's does.
+     *
+     * Editing a course author's notice brings their markup into the site manager's form, and the
+     * preview would run it in the manager's session. The course's own author and a site notice are
+     * the controls: both render as written.
+     */
+    public function test_the_editor_preview_cleans_a_course_notice_for_a_site_viewer(): void {
+        $body = '<p>Read me</p><script>window.awarenessran = 1;</script>';
+        $content = function (int $courseid) use ($body): string {
+            $response = $this->call('preview_notice', ['courseid' => $courseid, 'title' => 'T', 'content' => $body]);
+            $this->assertFalse($response['error'], json_encode($response['exception'] ?? null));
+
+            return $response['data']['content'];
+        };
+
+        $this->setUser($this->author);
+        $this->assertStringContainsString('<script>', $content((int) $this->mine->id), 'the author sees it as written');
+
+        $this->setAdminUser();
+        $cleaned = $content((int) $this->mine->id);
+        $this->assertStringNotContainsString('<script', $cleaned, 'a site manager ran a course author\'s script');
+        $this->assertStringContainsString('Read me', $cleaned);
+        $this->assertStringContainsString('<script>', $content(0), 'a site notice is not cleaned');
     }
 
     /**

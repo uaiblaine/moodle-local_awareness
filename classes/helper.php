@@ -54,7 +54,7 @@ class helper {
     /** @var int Longest criteria list a single estimate statement will carry. */
     public const CRITERIA_LIST_MAX = 500;
 
-    /** @var int Seconds a save waits for another save of the same notice. */
+    /** @var int Seconds a write waits for another one on the same notice, or by the same reader on it. */
     private const SAVE_LOCK_TIMEOUT = 5;
 
     /**
@@ -167,35 +167,78 @@ class helper {
         $scope = author_scope::of($awareness);
         self::require_author($scope, 'manage');
 
-        $lock = \core\lock\lock_config::get_lock_factory('local_awareness_notice')
-            ->get_lock('notice' . (int) $awareness->get('id'), self::SAVE_LOCK_TIMEOUT);
+        $written = self::under_notice_lock(
+            $awareness,
+            static fn(): bool => self::update_locked_notice($awareness, $data, $scope)
+        );
+
+        // Counted once the notice is free: the count reads every user, and it takes the lock itself to store.
+        return $written
+            ? \local_awareness\audience\notice_audience::refresh($awareness)
+            : \local_awareness\audience\notice_audience::STATE_NONE;
+    }
+
+    /**
+     * Run a write on one notice while no other write on it can run.
+     *
+     * Every author's write goes through here: a save, enable, disable, reset and delete. A save writes
+     * the whole row, and so does the persistent of an action, so one that started from an older copy
+     * would put back what the other had just changed. The row is therefore read again inside the lock,
+     * into the object the write uses, and the groups are judged on what it holds then: a save may have
+     * aimed the notice at groups this author cannot reach.
+     *
+     * @param awareness $awareness The notice; holds the stored row when the write runs.
+     * @param \Closure $write The write.
+     * @return mixed What the write returns.
+     * @throws \required_capability_exception When the author cannot reach the stored notice's groups.
+     * @throws \moodle_exception When another write of the same notice does not end in time, or
+     *                           notification:noticedoesnotexist when the notice was deleted meanwhile.
+     */
+    private static function under_notice_lock(awareness $awareness, \Closure $write): mixed {
+        $lock = self::lock_notice((int) $awareness->get('id'));
         if (!$lock) {
             throw new \moodle_exception('locktimeout');
         }
         try {
-            return self::update_locked_notice($awareness->read(), $data, $scope);
+            if (!awareness::record_exists((int) $awareness->get('id'))) {
+                throw new \moodle_exception('notification:noticedoesnotexist', 'local_awareness');
+            }
+            $awareness->read();
+            self::require_group_reach($awareness);
+            return $write();
         } finally {
             $lock->release();
         }
     }
 
     /**
+     * Take the lock every write of a notice's row holds.
+     *
+     * Not taken twice by one request: most lock stores would make it wait for itself.
+     *
+     * @param int $noticeid The notice.
+     * @return \core\lock\lock|false The lock, for the caller to release; false when it is not free in time.
+     */
+    public static function lock_notice(int $noticeid): \core\lock\lock|false {
+        return \core\lock\lock_config::get_lock_factory('local_awareness_notice')
+            ->get_lock('notice' . $noticeid, self::SAVE_LOCK_TIMEOUT);
+    }
+
+    /**
      * The update itself, for {@see self::update_notice()}, which holds the notice's lock.
      *
-     * @param awareness $awareness The notice, as the database has it now.
+     * @param awareness $awareness The notice, as the database has it now, its groups already judged.
      * @param \stdClass $data The form data.
      * @param author_scope $scope The notice's own scope, already gated.
-     * @return string The audience-estimate state the notice was left in.
+     * @return bool False when updates are switched off, and nothing was written.
      */
-    private static function update_locked_notice(awareness $awareness, \stdClass $data, author_scope $scope): string {
-        self::require_group_reach($awareness);
-
+    private static function update_locked_notice(awareness $awareness, \stdClass $data, author_scope $scope): bool {
         /*
          * allow_update is enforced here, where the write happens, so no caller can update a notice
          * with the setting off; delete_notice() does the same for allow_delete.
          */
         if (!get_config('local_awareness', 'allow_update')) {
-            return \local_awareness\audience\notice_audience::STATE_NONE;
+            return false;
         }
 
         self::apply_author_scope($data, $scope, $awareness);
@@ -228,7 +271,7 @@ class helper {
         $event = \local_awareness\event\awareness_updated::create($params);
         $event->trigger();
 
-        return \local_awareness\audience\notice_audience::refresh($awareness);
+        return true;
     }
 
     /**
@@ -584,22 +627,22 @@ class helper {
      */
     public static function reset_notice(awareness $notice): void {
         self::require_author(author_scope::of($notice), 'manage');
-        self::require_group_reach($notice);
-        try {
-            $notice = new awareness($notice->get('id'));
-            $notice->update();
+        self::under_notice_lock($notice, static function () use ($notice): void {
+            try {
+                $notice->update();
 
-            // Log reset event.
-            $params = [
-                'context' => self::event_context($notice),
-                'objectid' => $notice->get('id'),
-                'relateduserid' => $notice->get('usermodified'),
-            ];
-            $event = \local_awareness\event\awareness_reset::create($params);
-            $event->trigger();
-        } catch (\Exception $e) {
-            \core\notification::error($e->getMessage());
-        }
+                // Log reset event.
+                $params = [
+                    'context' => self::event_context($notice),
+                    'objectid' => $notice->get('id'),
+                    'relateduserid' => $notice->get('usermodified'),
+                ];
+                $event = \local_awareness\event\awareness_reset::create($params);
+                $event->trigger();
+            } catch (\Exception $e) {
+                \core\notification::error($e->getMessage());
+            }
+        });
     }
 
     /**
@@ -614,22 +657,23 @@ class helper {
      */
     public static function enable_notice(awareness $notice): void {
         self::require_author(author_scope::of($notice), 'manage');
-        self::require_group_reach($notice);
-        try {
-            $notice->set('enabled', 1);
-            $notice->update();
+        self::under_notice_lock($notice, static function () use ($notice): void {
+            try {
+                $notice->set('enabled', 1);
+                $notice->update();
 
-            // Log enabled event.
-            $params = [
-                'context' => self::event_context($notice),
-                'objectid' => $notice->get('id'),
-                'relateduserid' => $notice->get('usermodified'),
-            ];
-            $event = \local_awareness\event\awareness_enabled::create($params);
-            $event->trigger();
-        } catch (\Exception $e) {
-            \core\notification::error($e->getMessage());
-        }
+                // Log enabled event.
+                $params = [
+                    'context' => self::event_context($notice),
+                    'objectid' => $notice->get('id'),
+                    'relateduserid' => $notice->get('usermodified'),
+                ];
+                $event = \local_awareness\event\awareness_enabled::create($params);
+                $event->trigger();
+            } catch (\Exception $e) {
+                \core\notification::error($e->getMessage());
+            }
+        });
     }
 
     /**
@@ -643,22 +687,23 @@ class helper {
      */
     public static function disable_notice(awareness $notice): void {
         self::require_author(author_scope::of($notice), 'manage');
-        self::require_group_reach($notice);
-        try {
-            $notice->set('enabled', 0);
-            $notice->update();
+        self::under_notice_lock($notice, static function () use ($notice): void {
+            try {
+                $notice->set('enabled', 0);
+                $notice->update();
 
-            // Log disabled event.
-            $params = [
-                'context' => self::event_context($notice),
-                'objectid' => $notice->get('id'),
-                'relateduserid' => $notice->get('usermodified'),
-            ];
-            $event = \local_awareness\event\awareness_disabled::create($params);
-            $event->trigger();
-        } catch (\Exception $e) {
-            \core\notification::error($e->getMessage());
-        }
+                // Log disabled event.
+                $params = [
+                    'context' => self::event_context($notice),
+                    'objectid' => $notice->get('id'),
+                    'relateduserid' => $notice->get('usermodified'),
+                ];
+                $event = \local_awareness\event\awareness_disabled::create($params);
+                $event->trigger();
+            } catch (\Exception $e) {
+                \core\notification::error($e->getMessage());
+            }
+        });
     }
 
     /**
@@ -671,12 +716,13 @@ class helper {
      */
     public static function delete_notice(awareness $notice): void {
         self::require_author(author_scope::of($notice), 'manage');
-        self::require_group_reach($notice);
-        if (!get_config('local_awareness', 'allow_delete')) {
-            return;
-        }
+        self::under_notice_lock($notice, static function () use ($notice): void {
+            if (!get_config('local_awareness', 'allow_delete')) {
+                return;
+            }
 
-        self::purge_notice($notice);
+            self::purge_notice($notice);
+        });
     }
 
     /**
@@ -875,11 +921,17 @@ class helper {
      * One statement covers every course the user is in, and core caches the answer per user when
      * the course has no hidden groups or the current user may see them.
      *
+     * A course that is gone has no groups. Core resolves its context and throws, and this runs while
+     * every page of the site is built, so one orphan notice would silence every other one.
+     *
      * @param int $courseid The course.
      * @param int $userid The user.
-     * @return int[] Group ids.
+     * @return int[] Group ids; none for a course that no longer exists.
      */
     public static function user_group_ids(int $courseid, int $userid): array {
+        if (!\context_course::instance($courseid, IGNORE_MISSING)) {
+            return [];
+        }
         $groups = groups_get_user_groups($courseid, $userid, true);
 
         return array_map('intval', $groups[0] ?? []);
@@ -984,7 +1036,27 @@ class helper {
             );
         }
 
-        return self::collect_user_notices($pageurl, $courseid, true);
+        return self::collect_user_notices($pageurl, self::course_open_to_session($courseid), true);
+    }
+
+    /**
+     * The course a request may be answered about: the one it names, unless the session is confined to another.
+     *
+     * "Log in as" opened from a course is meant to stay in that course. Core enforces it in
+     * require_login() and has_capability(), and neither is asked about the course id a client posts.
+     *
+     * @param int $courseid The course the client names.
+     * @return int The same course, or 0, which is no course page.
+     */
+    private static function course_open_to_session(int $courseid): int {
+        global $USER;
+
+        $context = \core\session\manager::is_loggedinas() ? ($USER->loginascontext ?? null) : null;
+        if (!$context instanceof \context_course || (int) $context->instanceid === $courseid) {
+            return $courseid;
+        }
+
+        return 0;
     }
 
     /**
@@ -1006,18 +1078,7 @@ class helper {
      * @throws \dml_exception
      */
     public static function has_candidate_notices(?page_probe $page = null): bool {
-        $candidates = self::collect_user_notices('', 0, false);
-
-        if ($page === null) {
-            return !empty($candidates);
-        }
-
-        foreach ($candidates as $notice) {
-            if ($page->admits($notice)) {
-                return true;
-            }
-        }
-        return false;
+        return self::collect_user_notices('', 0, false, $page) !== [];
     }
 
     /**
@@ -1133,10 +1194,17 @@ class helper {
      * @param string $pageurl The current page URL path; empty when the page rules are not applied.
      * @param int $courseid The current course ID. 0 means not on a course page.
      * @param bool $checkpagerules Whether to apply the pathmatch and check_filters() rules.
+     * @param page_probe|null $page What the current render can tell us, if anything. A notice it does not
+     *                              admit leaves before the rules that read the database are asked.
      * @return awareness[] Array of awareness instances
      * @throws \dml_exception
      */
-    private static function collect_user_notices(string $pageurl, int $courseid, bool $checkpagerules): array {
+    private static function collect_user_notices(
+        string $pageurl,
+        int $courseid,
+        bool $checkpagerules,
+        ?page_probe $page = null
+    ): array {
         global $DB, $USER;
 
         $notices = awareness::get_enabled_notices();
@@ -1165,11 +1233,14 @@ class helper {
         }
         $notices = array_filter(
             array_diff_key($notices, $USER->viewednotices),
-            function (awareness $notice): bool {
-                return self::is_within_active_window($notice);
-            }
+            static fn(awareness $notice): bool => self::is_within_active_window($notice)
+                && ($page === null || $page->admits($notice))
         );
 
+        /*
+         * The rules below read $usernotices, what is left, and never $notices: a notice another rule
+         * has already withheld must not cost this page a statement.
+         */
         $usernotices = $notices;
         if (!empty($notices)) {
             $checkcohorts = false;
@@ -1210,7 +1281,7 @@ class helper {
             // Filter out notices by cohorts.
             if ($checkcohorts) {
                 $usercohorts = self::user_cohort_ids((int) $USER->id);
-                foreach ($notices as $notice) {
+                foreach ($usernotices as $notice) {
                     $cohorts = array_map('intval', $notice->get('cohorts'));
                     if (!empty($cohorts) && !array_intersect($cohorts, $usercohorts)) {
                         unset($usernotices[$notice->get('id')]);
@@ -1224,7 +1295,7 @@ class helper {
              * the cohorts above; see user_group_ids() for what that costs.
              */
             if ($checkgroups) {
-                foreach ($notices as $notice) {
+                foreach ($usernotices as $notice) {
                     if (!self::user_in_notice_groups($notice, (int) $USER->id)) {
                         unset($usernotices[$notice->get('id')]);
                     }
@@ -1240,7 +1311,7 @@ class helper {
              */
             if ($checkcompletion) {
                 $requiredids = [];
-                foreach ($notices as $notice) {
+                foreach ($usernotices as $notice) {
                     if ($notice->get('reqcourse') > 0) {
                         $requiredids[(int) $notice->get('reqcourse')] = true;
                     }
@@ -1260,7 +1331,7 @@ class helper {
                     $pending[(int) $course->id] = !$completion->is_course_complete($USER->id);
                 }
 
-                foreach ($notices as $notice) {
+                foreach ($usernotices as $notice) {
                     $required = (int) $notice->get('reqcourse');
                     if ($required > 0 && empty($pending[$required])) {
                         unset($usernotices[$notice->get('id')]);
@@ -1447,7 +1518,8 @@ class helper {
      *
      * @param \local_awareness\persistent\awareness $notice Notice instance.
      * @param int $action acknowledgement::ACTION_DISMISSED or ACTION_ACKNOWLEDGED.
-     * @param bool $sessiononly Record in the session only, without writing the shared row.
+     * @param bool $sessiononly Record in the session only, without writing the stored row. True for a session
+     *                          that is nobody's own; see {@see self::is_nobodys_own_session()}.
      */
     private static function add_to_viewed_notices(awareness $notice, int $action, bool $sessiononly = false) {
         global $USER;
@@ -1460,9 +1532,9 @@ class helper {
         $USER->awarenessinteracted[$notice->get('id')] = $notice->get('id');
 
         /*
-         * Guests get the session marker only: every guest session shares the single guest user id,
-         * so a stored row would hide the notice from every later guest. The marker is still needed,
-         * because collect_user_notices() suppresses a notice only by finding it in
+         * The session marker only, for a guest or a borrowed account: a stored row would hide the
+         * notice from every later guest, or from the person whose account it is. The marker is still
+         * needed, because collect_user_notices() suppresses a notice only by finding it in
          * $USER->viewednotices; without it the modal reopens on every page load.
          */
         if ($sessiononly) {
@@ -1575,16 +1647,70 @@ class helper {
     }
 
     /**
+     * Whether what happens in this session is not the account holder's own doing.
+     *
+     * Every guest session shares one user id, so a row under it is nobody's. In a "Log in as" session
+     * the account is somebody's, and the person acting is not them: an acceptance recorded there would
+     * be consent the reader never gave, in the table the compliance reports read. Neither writes a row
+     * or an event; both keep the session marker, so the dialogue behaves as it does for a reader.
+     *
+     * @return bool
+     */
+    private static function is_nobodys_own_session(): bool {
+        return isguestuser() || \core\session\manager::is_loggedinas();
+    }
+
+    /**
+     * Record one reader's answer to one notice while no other answer of theirs to it is being recorded.
+     *
+     * Two tabs answering at once both read "no row yet": the unique index refused the second view,
+     * which the reader saw as an error, and the acknowledgement table, which has no such index, kept
+     * two rows. A session that writes no row takes no lock.
+     *
+     * @param awareness $notice The notice answered.
+     * @param \Closure $record What records the answer.
+     * @return array What it returns.
+     * @throws \moodle_exception When the other answer does not end in time.
+     */
+    private static function under_reader_lock(awareness $notice, \Closure $record): array {
+        global $USER;
+
+        if (self::is_nobodys_own_session()) {
+            return $record();
+        }
+        $lock = \core\lock\lock_config::get_lock_factory('local_awareness_answer')
+            ->get_lock('notice' . (int) $notice->get('id') . '_user' . (int) $USER->id, self::SAVE_LOCK_TIMEOUT);
+        if (!$lock) {
+            throw new \moodle_exception('locktimeout');
+        }
+        try {
+            return $record();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
      * Dismiss the notice
      *
      * @param awareness $notice
      * @return array
      */
     public static function dismiss_notice(awareness $notice): array {
+        return self::under_reader_lock($notice, static fn(): array => self::record_dismissal($notice));
+    }
+
+    /**
+     * The dismissal itself, for {@see self::dismiss_notice()}, which holds the reader's lock.
+     *
+     * @param awareness $notice
+     * @return array
+     */
+    private static function record_dismissal(awareness $notice): array {
         global $USER;
 
         $userid = $USER->id;
-        $isguest = isguestuser();
+        $sessiononly = self::is_nobodys_own_session();
 
         $result = [];
         /*
@@ -1595,9 +1721,9 @@ class helper {
          * Informational stays out. It asks nothing, so there is nothing to refuse; its dismissal is
          * carried by the event and the lastview row, and the manage list offers it no report.
          *
-         * Guests stay out too: every guest session shares one user id, so the row would be nobody's.
+         * A guest and a "Log in as" session stay out too; see is_nobodys_own_session().
          */
-        if ($notice->get_insistence() >= awareness::INSISTENCE_BLOCKING && !$isguest) {
+        if ($notice->get_insistence() >= awareness::INSISTENCE_BLOCKING && !$sessiononly) {
             /*
              * One row per reader per notice (see has_acknowledgement_record()): an insistent notice
              * is put back in front of a user who refused it, so an unguarded insert would add a row
@@ -1615,10 +1741,10 @@ class helper {
          * local_awareness_ack holds dismissals from Blocking up only, and local_awareness_lastview
          * keeps only each user's latest action.
          *
-         * Guests stay out for the same reason their row does: the log would read as one person
-         * dismissing the same notice for ever.
+         * A session that writes no row logs nothing either: the log would read as one person
+         * dismissing the same notice for ever, or as the reader refusing what staff closed.
          */
-        if (!$isguest) {
+        if (!$sessiononly) {
             $params = [
                 'context' => self::event_context($notice),
                 'objectid' => $notice->get('id'),
@@ -1628,9 +1754,8 @@ class helper {
             $event->trigger();
         }
 
-        // Mark notice as viewed — session-only for a guest, so it stops reappearing for them
-        // without hiding it from the next guest.
-        self::add_to_viewed_notices($notice, acknowledgement::ACTION_DISMISSED, $isguest);
+        // Mark notice as viewed, in the session alone where the row would be nobody's own.
+        self::add_to_viewed_notices($notice, acknowledgement::ACTION_DISMISSED, $sessiononly);
 
         $result['status'] = true;
         return $result;
@@ -1643,6 +1768,16 @@ class helper {
      * @return array
      */
     public static function acknowledge_notice(awareness $notice): array {
+        return self::under_reader_lock($notice, static fn(): array => self::record_acknowledgement($notice));
+    }
+
+    /**
+     * The acknowledgement itself, for {@see self::acknowledge_notice()}, which holds the reader's lock.
+     *
+     * @param awareness $notice
+     * @return array
+     */
+    private static function record_acknowledgement(awareness $notice): array {
         global $USER;
 
         /*
@@ -1655,10 +1790,10 @@ class helper {
         }
 
         $result = ['status' => true];
-        $isguest = isguestuser();
+        $sessiononly = self::is_nobodys_own_session();
 
-        if ($isguest) {
-            // A guest gets the session marker only, as add_to_viewed_notices explains.
+        if ($sessiononly) {
+            // The session marker only, as add_to_viewed_notices explains.
             self::add_to_viewed_notices($notice, acknowledgement::ACTION_ACKNOWLEDGED, true);
         } else if (self::check_if_already_acknowledged_by_user($notice, $USER->id)) {
             // Already acknowledged in another browser.
@@ -1689,9 +1824,8 @@ class helper {
     public static function track_link(int $linkid) {
         global $USER;
 
-        // Every guest session shares the single guest user id, so the row would be nobody's.
         // Nothing suppresses a future click, so there is no session state to keep here.
-        if (isguestuser()) {
+        if (self::is_nobodys_own_session()) {
             return ['status' => true];
         }
 
@@ -1720,7 +1854,7 @@ class helper {
         $persistent = new linkhistory(0, $data);
         $persistent->create();
 
-        // Log link clicked event; guests returned at the top.
+        // Log link clicked event; a guest and a borrowed account returned at the top.
         $params = [
             'context' => self::event_context($notice),
             'objectid' => $linkid,
@@ -1954,9 +2088,13 @@ class helper {
          * — but courseid is a column on the row already loaded, so the same question is asked here
          * the same way check_filters() asks it: can_access_course() with active enrolments only,
          * which also admits guest access where the course allows it, exactly as display does. A
-         * notice whose course is gone serves nothing to anyone but the site manager above.
+         * notice whose course is gone serves nothing to anyone but the site manager above. A session
+         * confined to another course is refused first, as the notices are.
          */
         if (!$scope->is_site()) {
+            if (self::course_open_to_session($scope->get_courseid()) === 0) {
+                return false;
+            }
             $course = $DB->get_record('course', ['id' => $scope->get_courseid()]);
             if (!$course || !can_access_course($course, null, '', true)) {
                 return false;
@@ -1980,6 +2118,7 @@ class helper {
      * moodle/course:view in the category, because asking every course of a category would cost a
      * query per course on every file request; a guest of such a course is not served the files.
      * Both rules together are the courses listed in those categories, as check_filters() ANDs them.
+     * A session confined to one course ({@see self::course_open_to_session()}) reaches that one only.
      *
      * @param awareness $notice A site notice.
      * @return bool True when the notice names neither rule, or the user reaches a course it names.
@@ -2003,7 +2142,7 @@ class helper {
                 if ($categoryids !== [] && !in_array((int) $course->category, $categoryids, true)) {
                     continue;
                 }
-                if (can_access_course($course, null, '', true)) {
+                if (self::course_open_to_session((int) $course->id) !== 0 && can_access_course($course, null, '', true)) {
                     return true;
                 }
             }
@@ -2011,6 +2150,7 @@ class helper {
             return false;
         }
 
+        // Core confines both answers itself in a session opened in one course: the list and has_capability().
         foreach (enrol_get_my_courses() as $course) {
             if (in_array((int) $course->category, $categoryids, true)) {
                 return true;
@@ -2325,7 +2465,20 @@ class helper {
      * @return bool
      */
     public static function preview_needs_cleaning(awareness $notice): bool {
-        if (author_scope::of($notice)->is_site()) {
+        return self::preview_in_needs_cleaning(author_scope::of($notice));
+    }
+
+    /**
+     * The same question for a body that is not stored yet: the editor's preview of its own form.
+     *
+     * The form's content can be what a course author stored, opened by a site manager, so the rule is
+     * the one of preview_needs_cleaning() and is decided here for both.
+     *
+     * @param author_scope $scope The scope the previewed notice belongs to.
+     * @return bool
+     */
+    public static function preview_in_needs_cleaning(author_scope $scope): bool {
+        if ($scope->is_site()) {
             return false;
         }
 
@@ -2520,23 +2673,62 @@ class helper {
      * emits every option as a triple stash, so an admin-set category name carrying markup reaches
      * the page as markup and a multilang name reaches it as literal {mlang} text.
      *
-     * The system context is deliberate rather than the category's own: it is what
-     * rule_describer::category_names() passes for the same names, and the picker's label and the
-     * rule chip that quotes it back are read side by side.
-     *
-     * @return array Category id => formatted name.
+     * @return array Category id => formatted path, in the order of the category tree.
      */
     public static function get_category_options(): array {
+        return self::category_paths();
+    }
+
+    /**
+     * Where categories sit, as "Parent / Child", in the order of the category tree.
+     *
+     * One spelling for the picker and for the rule chip that quotes it back
+     * ({@see \local_awareness\audience\rule_describer}), read side by side. Every category is
+     * listed, hidden ones included: a rule may name one, and the authors who see this list hold the
+     * site capability. Read from the table and not from core_course_category::make_categories_list(),
+     * which leaves out what the viewer cannot see. The system context is deliberate for the same
+     * reason: the name does not depend on where it is read.
+     *
+     * @param int[]|null $ids Only these categories; every one when null.
+     * @param bool $escape Escaped, for the form's options, which core prints as they are; or plain, for
+     *                     whoever escapes what it draws.
+     * @return array Category id => formatted path.
+     */
+    public static function category_paths(?array $ids = null, bool $escape = true): array {
         global $DB;
 
-        $records = $DB->get_records('course_categories', null, 'name', 'id, name');
-
-        $options = [];
-        foreach ($records as $record) {
-            $options[$record->id] = format_string($record->name, true, ['context' => \context_system::instance()]);
+        if ($ids === []) {
+            return [];
         }
 
-        return $options;
+        $steps = static fn(\stdClass $category): array => explode('/', trim((string) $category->path, '/'));
+        if ($ids === null) {
+            $wanted = $DB->get_records('course_categories', null, 'sortorder', 'id, name, path');
+            $named = $wanted;
+        } else {
+            $wanted = $DB->get_records_list('course_categories', 'id', $ids, 'sortorder', 'id, name, path');
+            $above = array_unique(array_merge([], ...array_map($steps, array_values($wanted))));
+            $named = $DB->get_records_list('course_categories', 'id', $above, '', 'id, name');
+        }
+
+        $context = \context_system::instance();
+        $names = [];
+        foreach ($named as $id => $category) {
+            $names[$id] = $escape
+                ? format_string($category->name, true, ['context' => $context])
+                : plaintext::format($category->name, $context);
+        }
+
+        $paths = [];
+        foreach ($wanted as $id => $category) {
+            $parts = [];
+            foreach ($steps($category) as $step) {
+                $parts[] = $names[$step] ?? '-';
+            }
+            $paths[$id] = implode(' / ', $parts);
+        }
+
+        return $paths;
     }
 
     /**
@@ -2737,45 +2929,47 @@ class helper {
             }
         }
 
-        // Special cases for frontpage and dashboard.
-        $isfrontpage = ($target === '/' || $target === '/?redirect=0');
-        $isdashboard = (strpos($target, '/my/') === 0 && strpos($target, '/my/courses.php') !== 0);
-        $ismycourses = (strpos($target, '/my/courses.php') === 0);
-
-        $possiblematches = [];
-        if ($isfrontpage) {
-            $possiblematches = ['FRONTPAGE', 'FRONTPAGE_MY', 'FRONTPAGE_MYCOURSES', 'FRONTPAGE_MY_MYCOURSES'];
-        } else if ($isdashboard) {
-            $possiblematches = ['MY', 'FRONTPAGE_MY', 'MY_MYCOURSES', 'FRONTPAGE_MY_MYCOURSES'];
-        } else if ($ismycourses) {
-            $possiblematches = ['MYCOURSES', 'FRONTPAGE_MYCOURSES', 'MY_MYCOURSES', 'FRONTPAGE_MY_MYCOURSES'];
-        }
-
-        if (in_array($pathmatch, $possiblematches)) {
-            return true;
-        }
-
         /*
-         * The pattern is anchored at the start, so a rule for '/mod/quiz/view.php' does not match
-         * '/anything/mod/quiz/view.php', and at the end only when it carries no '%'. A Moodle installed
-         * in a subdirectory reports '/moodle/mod/quiz/view.php' while the author may write the path
-         * with or without that segment, so the pattern is tried against the target and against the
-         * target with the wwwroot's own path segment removed, and either may match.
+         * A Moodle installed in a subdirectory reports '/moodle/mod/quiz/view.php', while the author may
+         * write the path with or without that segment and the page tokens never carry it, so both the
+         * tokens and the pattern are tried against the page as reported and against the page with the
+         * wwwroot's own path segment removed. Any of them may match.
          */
         global $CFG;
         $targets = [$target];
         $wwwrootpath = rtrim((string) parse_url($CFG->wwwroot, PHP_URL_PATH), '/');
         if ($wwwrootpath !== '' && strpos($target, $wwwrootpath) === 0) {
-            $targets[] = substr($target, strlen($wwwrootpath));
+            $inside = substr($target, strlen($wwwrootpath));
+            $targets[] = $inside === '' ? '/' : $inside;
         }
 
         foreach ($targets as $candidate) {
-            if (self::reach_matches($pathmatch, $candidate)) {
+            if (in_array($pathmatch, self::page_tokens($candidate), true) || self::reach_matches($pathmatch, $candidate)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * The page tokens a local URL answers to: the front page, the dashboard and My courses.
+     *
+     * @param string $target The URL, without the site's own subdirectory.
+     * @return string[] Empty for every other page.
+     */
+    private static function page_tokens(string $target): array {
+        if ($target === '/' || $target === '/?redirect=0') {
+            return ['FRONTPAGE', 'FRONTPAGE_MY', 'FRONTPAGE_MYCOURSES', 'FRONTPAGE_MY_MYCOURSES'];
+        }
+        if (strpos($target, '/my/courses.php') === 0) {
+            return ['MYCOURSES', 'FRONTPAGE_MYCOURSES', 'MY_MYCOURSES', 'FRONTPAGE_MY_MYCOURSES'];
+        }
+        if (strpos($target, '/my/') === 0) {
+            return ['MY', 'FRONTPAGE_MY', 'MY_MYCOURSES', 'FRONTPAGE_MY_MYCOURSES'];
+        }
+
+        return [];
     }
 
     /**

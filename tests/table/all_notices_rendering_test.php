@@ -125,6 +125,30 @@ final class all_notices_rendering_test extends \advanced_testcase {
     }
 
     /**
+     * A row's actions say which notice they act on, in the spelling each place needs.
+     *
+     * Core prints the menu trigger's text as markup and its title as an attribute, and escapes the
+     * links' attributes itself, so a title with a & shows where it is escaped twice or not at all.
+     */
+    public function test_a_row_s_actions_name_their_notice(): void {
+        $this->setAdminUser();
+        $this->seed('Q&A session', 'R&D briefing', 'Arts', 'Red', 'Alpha');
+
+        $rows = $this->site_rows();
+        foreach (['Q&A session' => 'Q&amp;A session', 'R&D briefing' => 'R&amp;D briefing'] as $title => $escaped) {
+            $cell = $rows[$title]['actions'];
+            foreach ([get_string('edit'), get_string('notice:preview', 'local_awareness')] as $action) {
+                $this->assertStringContainsString('aria-label="' . $action . ': ' . $escaped . '"', $cell);
+                $this->assertStringContainsString('title="' . $action . '"', $cell, 'the tooltip stays short');
+            }
+            $this->assertStringContainsString('title="Actions for ' . $escaped . '"', $cell);
+            $this->assertStringContainsString('aria-label="Actions for ' . $escaped . '"', $cell);
+            $this->assertStringContainsString('>Actions for ' . $escaped . '</span>', $cell);
+            $this->assertStringNotContainsString('&amp;amp;', $cell);
+        }
+    }
+
+    /**
      * Cohort names and rival titles go through the text filters, as the title column does.
      *
      * With the multilang filter applied to strings, the title column shows one language: the

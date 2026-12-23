@@ -198,4 +198,45 @@ final class file_gate_hardening_test extends \advanced_testcase {
             'none' => ['', false],
         ];
     }
+
+    /**
+     * A "Log in as" session opened in one course is served no other course's files.
+     *
+     * The notices are confined the same way. The controls: the course the session was opened in, the
+     * same session opened at the site, and the reader's own.
+     */
+    public function test_a_course_login_as_session_is_served_its_course_alone(): void {
+        $this->resetAfterTest();
+        set_config('enabled', 1, 'local_awareness');
+        $generator = $this->getDataGenerator();
+        $notices = $generator->get_plugin_generator('local_awareness');
+        $reader = $generator->create_user();
+        $courses = [];
+        $files = [];
+        $this->setAdminUser();
+        foreach (['mine', 'other'] as $which) {
+            $category = $generator->create_category();
+            $courses[$which] = $generator->create_course(['category' => $category->id]);
+            $generator->enrol_user($reader->id, $courses[$which]->id);
+            $files[$which] = [
+                'a course notice' => $notices->create_notice(['courseid' => (int) $courses[$which]->id]),
+                'a site notice for the course' => $this->site_notice(['filter_course' => [(int) $courses[$which]->id]]),
+                'a site notice for the category' => $this->site_notice(['filter_category' => [(int) $category->id]]),
+            ];
+        }
+        $served = static fn(string $which): array => array_map(helper::may_serve_files_of(...), $files[$which]);
+        $all = array_fill_keys(array_keys($files['mine']), true);
+
+        \core\session\manager::loginas((int) $reader->id, \context_course::instance($courses['mine']->id));
+        $this->assertTrue(\core\session\manager::is_loggedinas(), 'precondition: the session is borrowed');
+        $this->assertSame(array_fill_keys(array_keys($all), false), $served('other'));
+        $this->assertSame($all, $served('mine'), 'the control: the course the session was opened in');
+
+        $this->setAdminUser();
+        \core\session\manager::loginas((int) $reader->id, \context_system::instance());
+        $this->assertSame($all, $served('other'), 'the control: a session of the whole site');
+
+        $this->setUser($reader);
+        $this->assertSame($all, $served('other'), 'the control: the reader');
+    }
 }

@@ -52,6 +52,9 @@ class all_notices_filterset extends filterset {
     /** @var string Window has closed. */
     public const VALIDITY_EXPIRED = 'expired';
 
+    /** @var string A window still to come whose end is not after its start, so it never opens. */
+    public const VALIDITY_NEVER = 'never';
+
     /**
      * Filters that must be present.
      *
@@ -106,6 +109,7 @@ class all_notices_filterset extends filterset {
             self::VALIDITY_CURRENT,
             self::VALIDITY_SCHEDULED,
             self::VALIDITY_EXPIRED,
+            self::VALIDITY_NEVER,
         ];
     }
 }

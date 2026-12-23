@@ -42,14 +42,14 @@
 }
 
 /*
- * The dialogue's keyboard focus ring, the editor's: an outline in the theme's brand colour. Core's
+ * The dialogue's keyboard focus ring, the editor's: an outline in --la-focus. Core's
  * button.btn-close:focus and input[type="checkbox"]:focus score (0,2,1), zero the outline and come
  * later in the compiled sheet, so this rule carries a third class to outrank them. It reaches every
  * button of the content box, the carousel's arrows and dots included.
  */
 .local-awareness-notice .modal-content button:focus-visible,
 .local-awareness-notice .modal-content input:focus-visible {
-    outline: 3px solid var(--la-brand);
+    outline: 3px solid var(--la-focus);
     outline-offset: 2px;
 }
 
@@ -332,6 +332,8 @@
     --la-brand: var(--bs-primary, var(--primary, #0f6cbf));
     --la-brand-strong: var(--bs-primary-text-emphasis, #0a4a84);
     --la-brand-soft: var(--bs-primary-bg-subtle, #e7f1fa);
+    /* The emphasis colour turns light in the dark palette, where the brand sinks into the background. */
+    --la-focus: var(--la-brand-strong);
     --la-paper: var(--bs-body-bg, #fff);
     --la-surface: var(--bs-secondary-bg, #f1f3f5);
     --la-line: var(--bs-border-color, #dee2e6);
@@ -360,7 +362,7 @@
 .local-awareness-editor input:focus-visible,
 .local-awareness-editor select:focus-visible,
 .local-awareness-editor textarea:focus-visible {
-    outline: 3px solid var(--la-brand);
+    outline: 3px solid var(--la-focus);
     outline-offset: 2px;
 }
 
@@ -785,7 +787,7 @@
 }
 
 .local-awareness-editor input[name="template"]:focus-visible + .local-awareness-layout-option {
-    outline: 3px solid var(--la-brand);
+    outline: 3px solid var(--la-focus);
     outline-offset: 2px;
 }
 
@@ -1068,7 +1070,7 @@
 }
 
 .local-awareness-editor input[name="position"]:focus-visible + .local-awareness-zone {
-    outline: 3px solid var(--la-brand);
+    outline: 3px solid var(--la-focus);
     outline-offset: 2px;
 }
 
@@ -1241,9 +1243,9 @@
     color: #fff;
 }
 
+/* Darkened by a veil, in both palettes: the emphasis colour is light in the dark one, under white text. */
 .local-awareness-btn--brand:hover:not(:disabled) {
-    background: var(--la-brand-strong);
-    border-color: var(--la-brand-strong);
+    background-image: linear-gradient(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.2));
     color: #fff;
 }
 
@@ -1466,6 +1468,15 @@
     border-radius: 0.5rem;
 }
 
+/* ---- The author's width, from the breakpoint where Bootstrap centres the dialog. setModalSize()
+   in modal_notice.js puts the class and the property on it; the rem keeps it off the edges. ---- */
+@media (min-width: 576px) {
+    .local-awareness-notice.local-awareness-sized {
+        width: var(--local-awareness-width);
+        max-width: calc(100% - 1rem);
+    }
+}
+
 /* ---- Positions. Centre is a real centre: core's own .modal-dialog-centered
    definition, spelled here so it does not depend on a second class. start/end
    are logical, so a corner flips under RTL without a second rule. ---- */
@@ -1654,6 +1665,8 @@
 }
 
 .local-awareness-carousel {
+    /* The well is dark in every palette, so the ring is the brand here and not the emphasis colour. */
+    --la-focus: var(--la-brand);
     position: relative;
     background-color: #0b1016;
     color: #fff;
@@ -1872,17 +1885,20 @@
     display: contents;
 }
 
+/* A title longer than half the strip wraps, so it can push neither the text nor the close button out. */
 .local-awareness-notice.local-awareness-tpl-banner .modal-title {
     order: 1;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 50%;
     padding: 0.9rem 1.25rem;
     font-size: 1.05rem;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .local-awareness-notice.local-awareness-tpl-banner .modal-body {
     order: 2;
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
     color: var(--la-ink-muted);
@@ -1911,6 +1927,36 @@
 .local-awareness-notice.local-awareness-tpl-banner .btn-close {
     order: 4;
     margin-inline-end: 0.75rem;
+}
+
+/* One line does not hold a strip on a narrow screen: the title and the close button share the first
+   row, the text takes the second and wraps, the buttons take the third. */
+@media (max-width: 40rem) {
+    .local-awareness-notice.local-awareness-tpl-banner > .modal-content {
+        flex-wrap: wrap;
+    }
+
+    .local-awareness-notice.local-awareness-tpl-banner .modal-title {
+        flex: 1 1 0;
+        max-width: none;
+        padding-bottom: 0;
+    }
+
+    .local-awareness-notice.local-awareness-tpl-banner .btn-close {
+        order: 2;
+    }
+
+    .local-awareness-notice.local-awareness-tpl-banner .modal-body {
+        order: 3;
+        flex: 1 1 100%;
+        white-space: normal;
+    }
+
+    .local-awareness-notice.local-awareness-tpl-banner .modal-footer {
+        order: 4;
+        flex: 1 1 100%;
+        padding-top: 0;
+    }
 }
 
 /* ---- Image: the picture alone. The dialog shrinks to it, the chrome goes, and

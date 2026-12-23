@@ -66,13 +66,14 @@ class estimate_audience extends \core\task\adhoc_task {
             return;
         }
 
-        self::resolve($job);
+        $counted = self::resolve($job);
 
         /*
          * Notified here rather than in resolve(), because this is the asynchronous path: a small
-         * site resolves the same job inline during the request, where a message would be noise.
+         * site resolves the same job inline during the request, where a message would be noise. Only
+         * a count the notice holds is announced: the message sends the author to the list to read it.
          */
-        if ($job->get('status') === audience_job::STATUS_READY && (int) $job->get('noticeid') > 0) {
+        if ($counted !== null) {
             self::notify($job);
         }
     }
@@ -142,9 +143,10 @@ class estimate_audience extends \core\task\adhoc_task {
      * turn a failed estimate into a failed request.
      *
      * @param audience_job $job A job in pending status.
-     * @return void
+     * @return \local_awareness\persistent\awareness|null The notice whose count is stored, as
+     *         {@see \local_awareness\audience\notice_audience::record()} returns it.
      */
-    public static function resolve(audience_job $job): void {
+    public static function resolve(audience_job $job): ?\local_awareness\persistent\awareness {
         try {
             $criteria = json_decode($job->get('criteria'), true);
             if (!is_array($criteria)) {
@@ -172,6 +174,6 @@ class estimate_audience extends \core\task\adhoc_task {
 
         // A job raised about a saved notice carries its answer back to that notice; one raised from
         // the editor about an unsaved form has no notice to carry it to, and record() says so.
-        \local_awareness\audience\notice_audience::record($job);
+        return \local_awareness\audience\notice_audience::record($job);
     }
 }

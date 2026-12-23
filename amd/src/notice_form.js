@@ -275,24 +275,27 @@ define([], function() {
      *
      * @param {Array} tree  Nodes from buildCompetencyTree
      * @param {Array} existingIds  Already-selected competency IDs
+     * @param {Object} chosen  Competencies ticked in the open dialogue, keyed by id
      * @param {number} depth  Current nesting depth
      * @returns {Array}
      */
-    var flattenTree = function(tree, existingIds, depth) {
+    var flattenTree = function(tree, existingIds, chosen, depth) {
         depth = depth || 0;
         var items = [];
         tree.forEach(function(node) {
             var comp = node.data;
+            var existing = existingIds.indexOf(comp.id) !== -1;
             items.push({
                 id: comp.id,
                 shortname: comp.shortname,
                 idnumber: comp.idnumber || '',
                 indent: 8 + (depth * 20),
-                existing: existingIds.indexOf(comp.id) !== -1,
+                existing: existing,
+                checked: existing || Object.prototype.hasOwnProperty.call(chosen, comp.id),
                 parent: node.children.length > 0
             });
             if (node.children.length) {
-                items = items.concat(flattenTree(node.children, existingIds, depth + 1));
+                items = items.concat(flattenTree(node.children, existingIds, chosen, depth + 1));
             }
         });
         return items;
@@ -358,6 +361,15 @@ define([], function() {
             rulesInput.value = JSON.stringify(rules.map(function(r) {
                 return {id: r.id, name: r.name, proficient: r.proficient};
             }));
+        };
+
+        /**
+         * Store the rules now and say so. A script writing a hidden field raises no event, and the
+         * audience estimate listens for one: it would keep the number of the rules before.
+         */
+        var announceRules = function() {
+            syncRulesInput();
+            rulesInput.dispatchEvent(new Event('change', {bubbles: true}));
         };
 
         var toggleRequireAllVisibility = function() {
@@ -447,6 +459,7 @@ define([], function() {
             if (btn) {
                 var idx = parseInt(btn.getAttribute('data-index'), 10);
                 rules.splice(idx, 1);
+                announceRules();
                 renderRules();
             }
         });
@@ -464,6 +477,7 @@ define([], function() {
                     rules.push(sr);
                 }
             });
+            announceRules();
             renderRules();
         };
 
@@ -591,12 +605,22 @@ define([], function() {
 
                         var root = modal.getRoot()[0];
 
+                        /*
+                         * What the author has ticked, by competency id. The list on screen holds one
+                         * framework or one search at a time, so the ticks cannot be read from it: a
+                         * second search would have dropped those of the first.
+                         */
+                        var chosen = {};
+                        // Numbers the reads of the list: a slow answer to an earlier search is not drawn.
+                        var sequence = 0;
+
                         // ── Load competencies into the list ──
                         var loadCompetencies = function(frameworkId, searchText) {
                             var listEl = root.querySelector('[data-region="competency-list"]');
                             if (!listEl) {
                                 return;
                             }
+                            var mine = ++sequence;
                             setMessage(listEl, labels.loading, 'p-3 text-center text-muted', true);
 
                             // eslint-disable-next-line promise/no-nesting
@@ -604,6 +628,9 @@ define([], function() {
                                 methodname: 'core_competency_search_competencies',
                                 args: {searchtext: searchText || '', competencyframeworkid: frameworkId}
                             }])[0].then(function(competencies) {
+                                if (mine !== sequence) {
+                                    return null;
+                                }
                                 if (allowed) {
                                     competencies = (competencies || []).filter(function(competency) {
                                         return allowed[competency.id];
@@ -618,12 +645,12 @@ define([], function() {
                                 }
                                 var tree = buildCompetencyTree(competencies);
                                 var itemsContext = {
-                                    items: flattenTree(tree, existingIds),
+                                    items: flattenTree(tree, existingIds, chosen),
                                     emptyMessage: labels.noCompetencies
                                 };
                                 return Templates.renderForPromise('local_awareness/competency_picker_items', itemsContext);
                             }).then(function(result) {
-                                if (result) {
+                                if (result && mine === sequence) {
                                     var el = root.querySelector('[data-region="competency-list"]');
                                     if (el) {
                                         el.innerHTML = result.html;
@@ -634,6 +661,9 @@ define([], function() {
                                 }
                                 return null;
                             }).catch(function() {
+                                if (mine !== sequence) {
+                                    return;
+                                }
                                 var el = root.querySelector('[data-region="competency-list"]');
                                 if (el) {
                                     setMessage(el, labels.loadError, 'p-3 text-center text-danger', false);
@@ -693,22 +723,21 @@ define([], function() {
                         // ── Checkbox toggle → enable/disable Save (delegated) ──
                         root.addEventListener('change', function(e) {
                             if (e.target.matches && e.target.matches('[data-competency-id]')) {
-                                var any = root.querySelectorAll('[data-competency-id]:checked:not(:disabled)').length > 0;
-                                modal.setButtonDisabled('save', !any);
+                                var id = parseInt(e.target.getAttribute('data-competency-id'), 10);
+                                if (e.target.checked) {
+                                    chosen[id] = e.target.getAttribute('data-competency-name') || ('#' + id);
+                                } else {
+                                    delete chosen[id];
+                                }
+                                modal.setButtonDisabled('save', Object.keys(chosen).length === 0);
                             }
                         });
 
                         // ── Save event (ModalSaveCancel fires this) ──
                         modal.getRoot().on(ModalEvents.save, function(evt) {
                             evt.preventDefault();
-                            var checked = root.querySelectorAll('[data-competency-id]:checked:not(:disabled)');
-                            var selected = [];
-                            checked.forEach(function(cb) {
-                                selected.push({
-                                    id: parseInt(cb.getAttribute('data-competency-id'), 10),
-                                    name: cb.getAttribute('data-competency-name') || ('#' + cb.getAttribute('data-competency-id')),
-                                    proficient: 1
-                                });
+                            var selected = Object.keys(chosen).map(function(id) {
+                                return {id: parseInt(id, 10), name: chosen[id], proficient: 1};
                             });
                             if (selected.length) {
                                 addRulesFromPicker(selected);

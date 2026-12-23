@@ -42,6 +42,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(\local_awareness\external\search_courses::class)]
 #[CoversClass(\local_awareness\external\estimate_audience::class)]
 #[CoversClass(\local_awareness\external\get_estimate::class)]
+#[CoversClass(\local_awareness\external\preview_notice::class)]
+#[CoversClass(\local_awareness\external\render_notice::class)]
 final class services_contract_test extends \basic_testcase {
     /**
      * The service definitions, read from db/services.php as core reads them.

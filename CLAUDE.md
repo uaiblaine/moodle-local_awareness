@@ -174,7 +174,12 @@ Behat site fails every scenario on the same core locator and looks like your bug
   recoverable only from the database, and there is no failure of this pipeline
   worth taking the site down for.
 
-- **Guests are not rejected; they are given a session-only marker.** All guest
+- **Guests and "Log in as" sessions are not rejected; they are given a session-only marker.**
+  `helper::is_nobodys_own_session()` is the one question, asked by the three writes: an acceptance
+  recorded while staff use a reader's account is consent the reader never gave (owner, 2026-12-22).
+  A session limited to one course by `loginascontext` is answered for that course only
+  (`course_open_to_session()`), by the display and by the file gate. It still receives the site
+  notices chosen by the person's other facts (cohort, role): accepted. For guests: all guest
   sessions share one user id, so writing shared rows for them let the first
   guest's dismissal suppress the notice for every later guest and corrupted the
   acknowledgement report. `dismiss_notice`, `acknowledge_notice` and `track_link`
@@ -242,6 +247,38 @@ Behat site fails every scenario on the same core locator and looks like your bug
   `define_removal()` call; `tests/unoffered_values_test.php` enumerates the table. The scope's
   silence about a cohort POSTED outside it is another rule and stands. Switching, resetting and
   deleting do not rewrite the rule and ask nothing.
+
+- **Every author write on a stored notice runs in `helper::under_notice_lock()`**: save, enable,
+  disable, reset and delete. It re-reads the row into the object the write uses, because a persistent
+  writes every column, and asks `require_group_reach()` on what it read. A reader's answers have a lock
+  of their own, per reader and notice (`under_reader_lock()`): `_ack` has no unique index.
+  `notice_audience::record()` takes the notice's lock (`helper::lock_notice()`) to store a count, so
+  `refresh()` is never called with it held: a lock is not taken twice by one request.
+  `notice_writes_lock_test` pins the first, `notice_external_test` the second.
+
+- **The cached list of live notices is dropped by whoever read it while a notice was being written.**
+  `awareness::purge_caches()` changes a `stamp` before it deletes `records`; `get_enabled_notices()`
+  compares the stamp after its own `set()`. The list has no TTL, so without this an old list set after
+  the write stayed until the next one (`cache_reuse_test`).
+
+- **A category rule means the category itself, not its subcategories** (owner, 2026-12-22: state it,
+  do not change the reach). `helper::category_paths()` gives the full path every surface shows.
+
+- **An H5P package in a notice is NOT guarded by the notice, and that is the accepted behaviour**
+  (owner, 2026-12-22, the decision `local_page` records as its SEC-01). `/h5p/embed.php` reads the
+  package through `\core_h5p\api::get_content_from_pluginfile_url()`, which for a file in the system
+  context asks only for a login that is not a guest's and never calls `local_awareness_pluginfile()`.
+  The README section "H5P packages in a notice" and `notice:content_help` tell administrators and
+  authors; keep them in step. Closing it means refusing `.h5p` in the editor and on save.
+
+- **`getModal()` IS the `.modal-dialog` element**, so a search for that class inside it finds nothing;
+  the author's width did nothing for that reason. The module hands the width to the stylesheet
+  (`--local-awareness-width`), which applies it from 576px up only. `modal_contract_test` pins it.
+
+- **The notice list's filters give each request a table element of its own.** Core's
+  `core_table/dynamic` replaces the element a request was sent for, so `manage_list.js` puts a copy in
+  place before each request and an older answer lands on an element no longer in the page.
+  `async_contract_test` pins it.
 
 - **`filter_role_context` is a MODIFIER of `filter_role`**, not a rule of its
   own: it is absent from both `estimator::AUDIENCE_FIELDS` and `CONTEXT_FIELDS`,
@@ -333,7 +370,8 @@ Behat site fails every scenario on the same core locator and looks like your bug
   `border-0` on `.modal-content`, which both branches define; an edge the plugin wants is drawn
   some other way (the banner's brand edge). The keyboard focus ring is
   `.local-awareness-notice .modal-content button:focus-visible` (and `input`), (0,3,1), a 3px outline in
-  `var(--la-brand)`: core's `button.btn-close:focus` and `input[type="checkbox"]:focus` zero the
+  `var(--la-focus)` (the brand's emphasis colour, light in the dark palette; the carousel's dark well
+  sets it back to the brand): core's `button.btn-close:focus` and `input[type="checkbox"]:focus` zero the
   outline at (0,2,1) and come later in the compiled sheet, so a two-class selector ties and loses.
   `motion_contract_test::test_the_dialogue_keeps_a_visible_focus_ring` checks the specificity and
   refuses any `outline: 0` or `outline: none` in a dialogue focus rule. The vocabularies live on the persistent (`awareness::TEMPLATES`, `POSITIONS`,
@@ -397,7 +435,9 @@ Behat site fails every scenario on the same core locator and looks like your bug
   `tests/external/notice_external_test.php` pins the exact key set. `render_notice` builds a course
   notice with the body cleaned for a viewer holding either plugin capability at the system level
   (`helper::preview_needs_cleaning()`): the site list shows them every course's drafts, and a
-  course author's `RISK_XSS` is granted for the course. The editor's own preview stays unclean. The video link is wrapped in a
+  course author's `RISK_XSS` is granted for the course. The editor's preview asks the same question of
+  its scope (`preview_in_needs_cleaning()`), because a site manager opens a course author's stored
+  body there; a course author's own preview stays unclean. The video link is wrapped in a
   real anchor before `format_text()` — the multimedia filter embeds nothing from a bare URL — and the
   captions are `PARAM_RAW` on the way out, escaped once by the template's double stash.
 

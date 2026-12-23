@@ -239,6 +239,32 @@ define([], function() {
     }
 
     /**
+     * Spell the criteria one way, so that two that ask the same thing compare equal.
+     *
+     * The form holds one rule in more than one spelling: the competency rules arrive from the server
+     * with their keys in the order they were stored, and the editor writes them back in its own. The
+     * order in which values were chosen changes nothing either, nor does a competency's name. For
+     * comparing only; the server is sent the criteria as read.
+     *
+     * @param {Object} criteria What read() returned.
+     * @returns {string}
+     */
+    function fingerprint(criteria) {
+        return JSON.stringify(Object.keys(criteria).sort().map(function(key) {
+            var value = criteria[key];
+            if (Array.isArray(value)) {
+                value = value.map(function(item) {
+                    if (item === null || typeof item !== 'object') {
+                        return String(item);
+                    }
+                    return parseInt(item.id || item.competencyid || 0, 10) + ':' + (parseInt(item.proficient || 0, 10) ? 1 : 0);
+                }).sort();
+            }
+            return [key, value];
+        }));
+    }
+
+    /**
      * Count the audience-shaping rules (AUDIENCE_KEYS) present in the criteria.
      *
      * @param {Object} criteria
@@ -272,6 +298,7 @@ define([], function() {
 
     return {
         read: read,
+        fingerprint: fingerprint,
         countAudienceRules: countAudienceRules,
         countContextRules: countContextRules,
         AUDIENCE_KEYS: AUDIENCE_KEYS,

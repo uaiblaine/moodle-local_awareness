@@ -65,24 +65,28 @@ final class services_capabilities_test extends \basic_testcase {
             }
         }
 
+        // The whole table, so a service declared later fails here until its gate is written down.
         $editor = ['local/awareness:manage', 'local/awareness:managecourse'];
-        $services = ['check_collision', 'search_roles', 'search_courses', 'estimate_audience', 'get_estimate', 'preview_notice'];
-        foreach ($services as $service) {
-            $this->assertSame($editor, $declared['local_awareness_' . $service], $service);
-        }
-        $this->assertSame(
-            [
-                'local/awareness:manage',
-                'local/awareness:managecourse',
+        $expected = [
+            'local_awareness_check_collision' => $editor,
+            'local_awareness_search_roles' => $editor,
+            'local_awareness_search_courses' => $editor,
+            'local_awareness_estimate_audience' => $editor,
+            'local_awareness_get_estimate' => $editor,
+            'local_awareness_preview_notice' => $editor,
+            'local_awareness_render_notice' => [
+                ...$editor,
                 'local/awareness:viewreports',
                 'local/awareness:viewreportscourse',
             ],
-            $declared['local_awareness_render_notice']
-        );
-
-        // The reader's services declare none: the control that a missing declaration parses as an empty list.
-        foreach (['dismiss', 'acknowledge', 'tracklink', 'getnotices'] as $service) {
-            $this->assertSame([], $declared['local_awareness_' . $service], $service);
-        }
+            // The reader's services declare none: the control that a missing declaration parses as an empty list.
+            'local_awareness_dismiss' => [],
+            'local_awareness_acknowledge' => [],
+            'local_awareness_tracklink' => [],
+            'local_awareness_getnotices' => [],
+        ];
+        ksort($expected);
+        ksort($declared);
+        $this->assertSame($expected, $declared);
     }
 }

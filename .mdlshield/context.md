@@ -74,7 +74,7 @@ is a local plugin with one branch per Moodle version (`main` is 5.3; 5.2, 5.1 an
 - **`noclean` on notice content is the feature** (embedded media must survive) in the dialogue
   and the previews. It is safe only because authoring is gated as above. The report builder's
   Content column cleans, because a custom report lists every scope's notices, and the list's
-  preview cleans a course notice for a viewer whose authority comes from the site. Content is stored as typed, with
+  preview and the editor's clean a course notice for a viewer whose authority comes from the site. Content is stored as typed, with
   `@@PLUGINFILE@@` placeholders, and resolved at render so multilang notices work; do not
   clean at save time. Titles go through `format_string()` and `pathmatch` through `s()` at
   every output; both columns are `PARAM_RAW`.
@@ -85,8 +85,11 @@ is a local plugin with one branch per Moodle version (`main` is 5.3; 5.2, 5.1 an
   serves only a session it was delivered to.
 - **`pageurl` and `pathmatch` are client assertions** on the read path; forging them costs a
   reader no more than forging a write would.
-- **Guests are not rejected.** They get a session-only marker, because all guest sessions
-  share one user id and a shared row would corrupt the reports.
+- **Guests and "Log in as" sessions are not rejected.** They get a session-only marker, because all
+  guest sessions share one user id, and an acceptance made while staff use a reader's account is not
+  the reader's; a row would corrupt the reports.
+- **An H5P package in a notice's content is opened by core's H5P player for any logged-in user**,
+  past the file gate. Accepted and documented by the owner (README, `notice:content_help`).
 - **Link clicks are not rate-limited**: each click is a row of the link history report, and
   the table is bounded by age through `purge_link_history`.
 - **A course author never sees site-wide numbers.** Estimates are confined to the course and,

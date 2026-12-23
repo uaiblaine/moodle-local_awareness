@@ -20,13 +20,14 @@
     Flat list of competencies for the picker modal.
 
     Context variables required for this template:
-    * items         - Array of {id, shortname, idnumber, indent, existing, parent}
+    * items         - Array of {id, shortname, idnumber, indent, existing, checked, parent}: existing is a
+                      rule the notice already has, checked is that or one ticked in this dialogue
     * emptyMessage  - Text shown when no competencies found
 
     Example context (json):
     {
         "items": [
-            {"id": 1, "shortname": "Comp A", "idnumber": "CA", "indent": 8, "existing": false, "parent": true}
+            {"id": 1, "shortname": "Comp A", "idnumber": "CA", "indent": 8, "existing": false, "checked": true, "parent": true}
         ],
         "emptyMessage": "No competencies found."
     }
@@ -38,7 +39,7 @@
                data-competency-id="{{id}}"
                data-competency-name="{{shortname}}"
                id="awareness-cp-{{id}}"
-               {{#existing}}disabled checked{{/existing}}>
+               {{#existing}}disabled{{/existing}} {{#checked}}checked{{/checked}}>
         <label class="form-check-label {{#parent}}fw-semibold{{/parent}}" for="awareness-cp-{{id}}">
             {{shortname}}
             {{#idnumber}}
