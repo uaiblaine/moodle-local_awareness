@@ -142,4 +142,55 @@ final class cache_reuse_test extends \advanced_testcase {
 
         $this->assertCount(1, noticeview::get_user_viewed_notice_records());
     }
+
+    /**
+     * A notice disabled while another request reads the list does not come back with that read.
+     *
+     * The other request's write drops the list and this one's set then puts the old one in, with no
+     * expiry. The write is run at that moment: right after the database answered the read.
+     */
+    public function test_a_notice_disabled_during_the_read_leaves_the_list(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('local_awareness');
+        $notice = $generator->create_notice(['title' => 'Disabled meanwhile', 'enabled' => 1]);
+        $kept = $generator->create_notice(['title' => 'Kept', 'enabled' => 1]);
+
+        $real = $DB;
+        $during = null;
+        $stub = $this->createStub(\moodle_database::class);
+        $stub->method('get_records_select')->willReturnCallback(static function (...$args) use ($real, &$during): array {
+            global $DB;
+            $rows = $real->get_records_select(...$args);
+            $DB = $real;
+            if ($during !== null) {
+                $during();
+            }
+            return $rows;
+        });
+        $read = static function () use ($stub, $real): array {
+            global $DB;
+            $DB = $stub;
+            try {
+                return array_map(static fn(awareness $found): string => $found->get('title'), awareness::get_enabled_notices());
+            } finally {
+                $DB = $real;
+            }
+        };
+
+        // The control: with no write in between, the list is kept and the next request reads nothing.
+        $this->assertEqualsCanonicalizing(['Disabled meanwhile', 'Kept'], $read());
+        $this->assertSame(0, $this->reads(static fn() => awareness::get_enabled_notices()));
+
+        $kept->set('title', 'Kept and saved');
+        $kept->update();
+        $during = static function () use ($notice): void {
+            $notice->set('enabled', 0);
+            $notice->update();
+        };
+        $this->assertContains('Disabled meanwhile', $read(), 'precondition: the read answered before the write');
+
+        $titles = array_map(static fn(awareness $found): string => $found->get('title'), awareness::get_enabled_notices());
+        $this->assertSame(['Kept and saved'], array_values($titles));
+    }
 }

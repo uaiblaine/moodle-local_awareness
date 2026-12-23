@@ -16,6 +16,7 @@
 
 namespace local_awareness;
 
+use local_awareness\local\page_probe;
 use local_awareness\persistent\awareness;
 use PHPUnit\Framework\Attributes\CoversMethod;
 
@@ -150,5 +151,109 @@ final class completion_cost_test extends \advanced_testcase {
 
         $this->setUser($done);
         $this->assertSame([], helper::retrieve_user_notices('/my/'), 'completed, so withheld');
+    }
+
+    /**
+     * A notice the page cannot show costs its audience rules nothing.
+     *
+     * A notice aimed at groups in a course with a hidden group is answered by a statement of its
+     * own, and a required course by one more. On a page of another course neither is asked. The
+     * page of the notices' own course is the control: there the same notices do cost statements,
+     * and are still found.
+     */
+    public function test_notices_of_other_pages_cost_no_statement(): void {
+        global $DB;
+
+        $here = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $there = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $there->id]);
+        $this->getDataGenerator()->create_group(['courseid' => $there->id, 'visibility' => GROUPS_VISIBILITY_NONE]);
+        $user = $this->getDataGenerator()->create_user();
+        foreach ([$here, $there] as $course) {
+            $this->getDataGenerator()->enrol_user($user->id, $course->id);
+        }
+        $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $user->id]);
+        $this->setUser($user);
+
+        $page = static function (\stdClass $course): page_probe {
+            $url = '/course/view.php?id=' . $course->id;
+
+            return new page_probe($url, $url, $course, null);
+        };
+        $reads = static function (page_probe $probe) use ($DB): array {
+            helper::has_candidate_notices($probe);
+            $before = $DB->perf_get_reads();
+            $found = helper::has_candidate_notices($probe);
+
+            return [$DB->perf_get_reads() - $before, $found];
+        };
+
+        for ($i = 0; $i < 3; $i++) {
+            (new awareness(0, (object) [
+                'title' => 'Elsewhere ' . $i,
+                'content' => '<p>Body</p>',
+                'enabled' => 1,
+                'courseid' => (int) $there->id,
+                'pathmatch' => '/course/view.php%',
+                'reqcourse' => (int) $there->id,
+                'filtervalues' => json_encode(['filter_course' => [(int) $there->id], 'filter_groups' => [(int) $group->id]]),
+            ]))->create();
+        }
+
+        [$cost, $found] = $reads($page($there));
+        $this->assertTrue($found, 'the control: the notices reach the user on their own course page');
+        $this->assertGreaterThan(0, $cost, 'the control: there the audience rules do cost statements');
+
+        $this->assertSame([0, false], $reads($page($here)));
+    }
+
+    /**
+     * The web service, too, asks the audience rules only of notices its page rules admitted.
+     */
+    public function test_the_service_asks_nothing_about_notices_of_other_pages(): void {
+        global $DB;
+
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->getDataGenerator()->create_group(['courseid' => $course->id, 'visibility' => GROUPS_VISIBILITY_NONE]);
+        $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $course->id);
+        $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $user->id]);
+        $this->setUser($user);
+
+        // One notice due here with each rule, so the set as a whole has groups and completion to check.
+        $create = function (string $pathmatch) use ($course, $group): void {
+            foreach (
+                [
+                    ['courseid' => (int) $course->id, 'filtervalues' => json_encode(['filter_groups' => [(int) $group->id]])],
+                    ['reqcourse' => (int) $course->id],
+                ] as $rule
+            ) {
+                (new awareness(0, (object) ($rule + [
+                    'title' => 'Notice',
+                    'content' => '<p>Body</p>',
+                    'enabled' => 1,
+                    'pathmatch' => $pathmatch,
+                ])))->create();
+            }
+        };
+        $reads = static function () use ($DB): array {
+            // More than once: what completion keeps for the user settles on the second call.
+            for ($i = 0; $i < 3; $i++) {
+                helper::retrieve_user_notices('/my/');
+            }
+            $before = $DB->perf_get_reads();
+            $found = helper::retrieve_user_notices('/my/');
+
+            return [$DB->perf_get_reads() - $before, count($found)];
+        };
+
+        $create('/my/%');
+        [$cost, $found] = $reads();
+        $this->assertSame(2, $found);
+        $this->assertGreaterThan(0, $cost, 'the control: a notice due here does cost statements');
+
+        $create('/user/%');
+        $this->assertSame([$cost, 2], $reads(), 'notices of another page were asked about');
     }
 }

@@ -119,13 +119,28 @@ audience estimate jobs* (daily at 03:20) and *Purge old link-click history* (dai
 When creating or editing a notice, you can configure:
 
 - Title and rich content.
-- Start/end window and perpetual mode.
+- Layout: classic, hero image, split, minimal, full screen, card, banner, image, video or carousel,
+  with the position on the screen, the entrance animation, an image, a video link or slides where the
+  layout uses them, and a width and height for the layouts that take them. The dialogue is never
+  wider than the reader's screen, and on a phone the width is not used.
+- Start/end window, which must be in order, or perpetual mode.
 - Reset interval.
-- Insistence: informational, blocking, or must-acknowledge.
-- Cohort visibility.
-- Required course completion.
-- URL path matching.
-- Modal presentation options (background image, width, height).
+- Insistence: informational, blocking, or must-acknowledge. Some layouts accept only the lower levels.
+- Audience: cohorts, roles, competency rules, a required course and, for a course notice, groups.
+- Where a site notice appears: URL path, courses, course categories, course formats and themes. A
+  category stands for the courses directly in it; select its subcategories as well to include theirs.
+
+### What is recorded in a borrowed or guest session
+
+A guest, and somebody using "Log in as", sees the notices and can close or accept them for that
+session. Nothing is stored or logged: no acknowledgement, dismissal, view or link click.
+
+### H5P packages in a notice
+
+An H5P package placed in a notice's content can be opened by **any logged-in user** (not by guests)
+who knows its address, through Moodle's own H5P player, which does not ask the plugin. That holds when
+the notice is not aimed at that user, is disabled or has expired. Do not put restricted material in
+one. The other files of a notice are served only to its audience and its authors.
 
 ## Reports
 

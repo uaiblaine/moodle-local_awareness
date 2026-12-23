@@ -127,6 +127,8 @@ class preview_notice extends external_api {
         helper::require_author($scope, 'manage');
 
         $context = \context_system::instance();
+        // The form can hold what a course author stored, opened by a site manager; cleaned as the list's preview is.
+        $clean = helper::preview_in_needs_cleaning($scope);
         $template = in_array($params['template'], awareness::TEMPLATES, true) ? $params['template'] : awareness::TEMPLATES[0];
         /*
          * A layout that is only its picture has nothing to preview until one is uploaded: the band
@@ -147,7 +149,7 @@ class preview_notice extends external_api {
         return [
             'id' => 0,
             'title' => format_string($params['title'], true, ['context' => $context]),
-            'content' => format_text($params['content'], FORMAT_HTML, ['noclean' => true, 'context' => $context]),
+            'content' => format_text($params['content'], FORMAT_HTML, ['noclean' => !$clean, 'context' => $context]),
             // Clamped to what the layout can honour, so the preview shows the dialogue the save would keep.
             'insistence' => min($level, max(awareness::insistence_levels_for($template))),
             'modal_width' => $params['modalwidth'],

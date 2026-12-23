@@ -301,18 +301,21 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
 
         /**
          * Set custom modal dimensions.
+         *
+         * The width is handed to the stylesheet, which applies it from Bootstrap's 576px up and never
+         * beyond the screen. On a phone the dialogue keeps its own width: there a share of the window
+         * is too narrow to read, and Bootstrap does not centre a dialogue narrower than the screen.
+         *
          * @param {string} width Custom width (e.g. '600px', '80%', '50vw') or empty for default.
          * @param {string} height Custom height (e.g. '400px', '70%', '50vh') or empty for default.
          */
         ModalNotice.prototype.setModalSize = function(width, height) {
-            var modalDialog = this.getModal().find('.modal-dialog');
+            // The .modal-dialog element itself, so a search for that class inside it finds nothing.
+            var modalDialog = this.getModal();
             var modalContent = this.getModal().find('.modal-content');
 
-            if (width) {
-                modalDialog.css({'max-width': 'none', 'width': width});
-            } else {
-                modalDialog.css({'max-width': '', 'width': ''});
-            }
+            modalDialog.css('--local-awareness-width', width || '');
+            modalDialog.toggleClass('local-awareness-sized', !!width);
 
             if (height) {
                 modalContent.css('min-height', height);

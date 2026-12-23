@@ -16,6 +16,9 @@
 
 namespace local_awareness\audience;
 
+use local_awareness\helper;
+use local_awareness\local\plaintext;
+
 /**
  * Turns a rule's stored values into the text the editor's chips show, e.g. a category id into its name.
  *
@@ -36,7 +39,7 @@ class rule_describer {
      *
      * @param string $key The criteria key.
      * @param mixed $values The stored value for that key — a list of ids, a list of strings, or a scalar.
-     * @return string Display text, empty when the rule carries nothing worth naming.
+     * @return string Plain text, escaped by whoever draws it; empty when the rule carries nothing worth naming.
      */
     public static function describe(string $key, $values): string {
         if ($values === null || $values === '' || $values === []) {
@@ -101,26 +104,13 @@ class rule_describer {
     }
 
     /**
-     * Resolve category ids to their formatted names.
+     * Resolve category ids to their formatted paths, as the editor's picker spells them.
      *
      * @param array $ids
      * @return string[]
      */
     private static function category_names(array $ids): array {
-        global $DB;
-
-        if (empty($ids)) {
-            return [];
-        }
-
-        [$insql, $params] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED, 'cat');
-        $records = $DB->get_records_select('course_categories', "id {$insql}", $params, 'name ASC', 'id, name');
-
-        $names = [];
-        foreach ($records as $record) {
-            $names[] = format_string($record->name, true, ['context' => \context_system::instance()]);
-        }
-        return $names;
+        return array_values(helper::category_paths($ids, false));
     }
 
     /**
@@ -141,10 +131,9 @@ class rule_describer {
 
         $names = [];
         foreach ($records as $record) {
-            $names[] = format_string(
+            $names[] = plaintext::format(
                 $record->fullname,
-                true,
-                ['context' => \context_course::instance($record->id, IGNORE_MISSING) ?: \context_system::instance()]
+                \context_course::instance($record->id, IGNORE_MISSING) ?: \context_system::instance()
             );
         }
         return $names;
@@ -168,10 +157,9 @@ class rule_describer {
 
         $names = [];
         foreach ($records as $record) {
-            $names[] = format_string(
+            $names[] = plaintext::format(
                 $record->name,
-                true,
-                ['context' => \context_course::instance($record->courseid, IGNORE_MISSING) ?: \context_system::instance()]
+                \context_course::instance($record->courseid, IGNORE_MISSING) ?: \context_system::instance()
             );
         }
         return $names;

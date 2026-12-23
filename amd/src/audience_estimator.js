@@ -49,7 +49,16 @@ define([
         pollTimer: null,
         pollAttempts: 0,
         debounceTimer: null,
+        // Null until the first look at the form decides it.
+        autoMode: null,
+        // The criteria the latest estimate was asked about.
         lastCriteriaJson: '',
+        // The criteria the number on screen belongs to, null while there is no number, and what was
+        // said of it then.
+        answeredJson: null,
+        answeredText: '',
+        // The status line as it stands without a wait for the author to stop typing.
+        statusText: '',
         // Monotonic request counter: an answer sent under an older value is discarded. Spelled as
         // in collision_warning.js, which uses the same guard.
         sequence: 0,
@@ -114,6 +123,7 @@ define([
             'audience:state:error_noanswer',
             'audience:reach:value',
             'audience:rules_too_many',
+            'audience:state:changed',
             'audience:rule:cohorts',
             'audience:rule:filter_role',
             'audience:rule:reqcourse',
@@ -145,6 +155,7 @@ define([
                 noAnswer: byKey['audience:state:error_noanswer'],
                 reachValueTpl: byKey['audience:reach:value'],
                 rulesTooMany: byKey['audience:rules_too_many'],
+                rulesChanged: byKey['audience:state:changed'],
                 ruleLabels: {
                     cohorts: byKey['audience:rule:cohorts'],
                     filter_role: byKey['audience:rule:filter_role'],
@@ -178,13 +189,70 @@ define([
     }
 
     /**
-     * Write the status line text.
+     * Paint the status line.
      *
      * @param {string} text The status message to display.
      */
-    function setState(text) {
+    function paintState(text) {
         if (state.slots.stateLine) {
             state.slots.stateLine.textContent = text || '';
+        }
+    }
+
+    /**
+     * Set the status line text.
+     *
+     * While an estimate waits for the author to stop typing the line says so, and what is set here
+     * is kept for the end of the wait: it comes back if nothing has to be asked after all.
+     *
+     * @param {string} text The status message.
+     */
+    function setState(text) {
+        state.statusText = text || '';
+        if (!state.debounceTimer) {
+            paintState(state.statusText);
+        }
+    }
+
+    /** End the wait for the author to stop typing, and say again what stood before it. */
+    function endWait() {
+        if (state.debounceTimer) {
+            clearTimeout(state.debounceTimer);
+            state.debounceTimer = null;
+        }
+        paintState(state.statusText);
+    }
+
+    /**
+     * The rules the form holds now, spelled so that two readings can be compared.
+     *
+     * @returns {string}
+     */
+    function currentRules() {
+        return criteriaReader.fingerprint(criteriaReader.read());
+    }
+
+    /**
+     * Say whether the number on screen still answers for the form.
+     *
+     * For the manual mode, where no estimate follows a change by itself: without it the number
+     * found for the previous rules keeps its "computed at" line. Changing the rules back is
+     * noticed as well. Silent while there is no number.
+     *
+     * @param {string} json The rules the form holds now, as currentRules() spells them.
+     */
+    function refreshStatus(json) {
+        if (state.answeredJson !== null) {
+            setState(json === state.answeredJson ? state.answeredText : state.strings.rulesChanged);
+        }
+    }
+
+    /** Take the number off the screen, with its breakdown: it answers for nothing any more. */
+    function dropAnswer() {
+        state.answeredJson = null;
+        setValue('—');
+        if (state.slots.breakdown) {
+            state.slots.breakdown.hidden = true;
         }
     }
 
@@ -379,7 +447,13 @@ define([
         // No audience rule means nothing has been narrowed and the count is the whole site — a
         // fact about the notice worth stating, not the same message as a filtered result.
         var template = response.has_audience_rules ? state.strings.cachedTpl : state.strings.wholeSiteTpl;
-        setState(template.replace('{$a}', when));
+        state.answeredJson = state.lastCriteriaJson;
+        state.answeredText = template.replace('{$a}', when);
+        setState(state.answeredText);
+        if (!state.autoMode) {
+            // The rules may have changed while a calculation asked for by hand was running.
+            refreshStatus(currentRules());
+        }
         showAction('calculate', !!state.slots.calcBtn && !state.autoMode);
         showAction('retry', false);
         // Render breakdown chips.
@@ -477,7 +551,7 @@ define([
      */
     function trigger(force) {
         var criteria = criteriaReader.read();
-        var json = JSON.stringify(criteria);
+        var json = criteriaReader.fingerprint(criteria);
         updateSummary(criteria);
 
         /*
@@ -492,6 +566,7 @@ define([
          * The comparison comes before any side effect: bumping the sequence or calling
          * stopPolling() first would cancel an in-flight estimate the author is still waiting for.
          */
+        endWait();
         if (!force && json === state.lastCriteriaJson) {
             return;
         }
@@ -506,14 +581,14 @@ define([
         var mine = ++state.sequence;
 
         // No early return on an empty criteria set: it is a valid question, answered with everyone on the site.
-        setValue('—');
+        dropAnswer();
         setState(state.strings.queued);
         showAction('calculate', false);
         showAction('retry', false);
 
         Ajax.call([{
             methodname: 'local_awareness_estimate_audience',
-            args: {criteria: json, courseid: EditorScope.courseId()}
+            args: {criteria: JSON.stringify(criteria), courseid: EditorScope.courseId()}
         }])[0].then(function(response) {
             if (mine !== state.sequence) {
                 return null;
@@ -560,8 +635,18 @@ define([
         }
 
         if (newAutoMode !== state.autoMode) {
+            var opening = state.autoMode === null;
             state.autoMode = newAutoMode;
-            if (!newAutoMode) {
+            if (!newAutoMode && !(opening && state.answeredJson !== null)) {
+                /*
+                 * An estimate on its way is given up, so nothing was asked: the same rules, back in
+                 * automatic mode, are asked about again. The number of an earlier one goes with it.
+                 * The one the server rendered as the editor opens stays, with its date.
+                 */
+                endWait();
+                state.sequence++;
+                state.lastCriteriaJson = '';
+                dropAnswer();
                 // Two reasons to be manual, and they need different sentences: a large site is a
                 // standing fact the author cannot change from this form, too many rules is not.
                 setState(state.autoEnabled ? state.strings.rulesTooMany : state.strings.manualReady);
@@ -571,21 +656,43 @@ define([
         return newAutoMode;
     }
 
-    /** Schedule an auto-trigger after debounce. */
+    /**
+     * Follow a change to the form: estimate again shortly in automatic mode, or say the number is old.
+     *
+     * Every field of the form lands here, the title and the text included, so the rules are read
+     * first. Unchanged ones have nothing to compute: announcing it would leave "Computing" on
+     * screen for good, because trigger() then rightly asks nothing.
+     */
     function debouncedTrigger() {
+        var json = currentRules();
         if (!state.autoMode) {
-            // Update summary chips even without firing the estimate.
-            recomputeMode();
+            refreshStatus(json);
+            return;
+        }
+        if (json === state.lastCriteriaJson) {
+            endWait();
             return;
         }
         if (state.debounceTimer) {
             clearTimeout(state.debounceTimer);
         }
-        setState(state.strings.autoPending);
+        paintState(state.strings.autoPending);
         state.debounceTimer = setTimeout(function() {
             state.debounceTimer = null;
             trigger();
         }, DEBOUNCE_MS);
+    }
+
+    /**
+     * Take note of the number the server rendered, computed for the notice as it was stored.
+     *
+     * The form as it opens holds those same rules, so a later change to them is told apart from it.
+     */
+    function recordServerAnswer() {
+        if (state.slots.value && state.slots.value.textContent.trim() !== '—') {
+            state.answeredJson = currentRules();
+            state.answeredText = state.statusText;
+        }
     }
 
     /** Re-evaluate the mode and schedule an estimate on every change or input in the editor's form. */
@@ -632,8 +739,11 @@ define([
              */
             state.autoEnabled = root.getAttribute('data-auto') !== '0';
 
+            state.statusText = state.slots.stateLine ? state.slots.stateLine.textContent.trim() : '';
+
             loadStrings().then(function() {
-                state.autoMode = recomputeMode();
+                recordServerAnswer();
+                recomputeMode();
                 if (state.slots.calcBtn) {
                     state.slots.calcBtn.addEventListener('click', function() {
                         trigger(true);
@@ -648,13 +758,6 @@ define([
                 if (state.autoEnabled) {
                     // Initial sync of context chips & summary.
                     debouncedTrigger();
-                } else if (!state.slots.value || state.slots.value.textContent.trim() === '—') {
-                    /*
-                     * Only when the server rendered no stored count. On a large site that count and
-                     * its date are the whole point of the panel, and overwriting the status line
-                     * with "click when you are ready" would throw away the answer beside it.
-                     */
-                    setState(state.strings.manualReady);
                 }
                 return null;
             }).catch(function() { /* String loading failed — panel stays idle. */ });
