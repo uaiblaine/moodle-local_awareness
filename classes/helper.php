@@ -2150,11 +2150,9 @@ class helper {
             return false;
         }
 
+        // Core confines both answers itself in a session opened in one course: the list and has_capability().
         foreach (enrol_get_my_courses() as $course) {
-            if (
-                in_array((int) $course->category, $categoryids, true)
-                && self::course_open_to_session((int) $course->id) !== 0
-            ) {
+            if (in_array((int) $course->category, $categoryids, true)) {
                 return true;
             }
         }
