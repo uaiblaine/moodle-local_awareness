@@ -70,17 +70,26 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Fixed (version 2026100512)
 
-- **A notice is off while it is being saved, and shown by the save's last write** (version 2026100512).
-  A save that stopped half way left the notice live with slides or pictures missing, or with a text
-  that pointed at the author's own draft files. It now leaves the notice as a draft, for the author to
-  open and save again.
+- **A notice stays whole while it is being saved.** A save writes the notice, its files, its links and
+  its slides one after the other, and one that stopped half way left the notice live with slides or
+  pictures missing, or with a text that pointed at the author's own draft files. The old notice is now
+  shown until the new one is complete, and a save that stops before that leaves it as it was. A picture
+  uploaded again under the same name, and the background image, are replaced a moment after the text. A
+  new notice is shown only once it is complete; a creation that stops leaves a draft, which the log
+  records. No other author can act on a notice from the list while it is being created.
+- A picture pasted from another editor and gone from there since is an error on the text, instead of an
+  error page.
+- A slide switched from an image to a video no longer goes on showing the image.
+- Deleting a course waits for a save of one of its notices, which could otherwise leave slides and files
+  of a notice that was gone.
 - **A text too long to be kept is refused on its field, with its length and the limit.** A link in the
   text whose address or words pass 1,333 characters, a title, a page path, a video link, a slide's
   link or a width or height too long for its column ended the save in a database error, some of them
   after the notice had been written. The save itself refuses them too, before its first write.
 - **A deletion that stops half way can be asked for again.** The notice went first, so an interrupted
   deletion left its readers' records, slides and files with nothing in the plugin to delete them from.
-  It is now switched off first and removed last. What goes, and when, has not changed.
+  It is now switched off first, which the log records as "Notice disabled", and removed last. What goes,
+  and when, has not changed.
 - **The notice list and the editor say when delivery is switched off for the whole site.** Every badge,
   the "Active notices" total and the editor's "Live · being shown" went on calling notices active while
   nobody was shown one. One message above the list, and above the editor's form, now says so, with a

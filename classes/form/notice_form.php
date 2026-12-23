@@ -20,6 +20,7 @@ use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\local\editor_state;
 use local_awareness\local\group_scope;
+use local_awareness\local\notice_save;
 use local_awareness\local\text_limit;
 use local_awareness\local\unoffered_values;
 use local_awareness\output\audience_panel;
@@ -910,12 +911,14 @@ class notice_form extends \core\form\persistent {
         unset($texts['content'], $texts['videourl']);
         $extra = text_limit::problems(awareness::TABLE, $texts);
 
-        $content = $data->content ?? '';
-        if (is_array($content)) {
-            // As the save stores it: the editor's address of an attached file is longer than the one kept.
-            $content = file_rewrite_urls_to_pluginfile((string) ($content['text'] ?? ''), (int) ($content['itemid'] ?? 0));
+        // As the save stores it: the editor's address of an attached file is longer than the one kept.
+        $content = is_array($data->content ?? null) ? ($data->content['text'] ?? '') : ($data->content ?? '');
+        try {
+            $problem = text_limit::link_problem(notice_save::stored_text((string) $content));
+        } catch (\file_exception $e) {
+            // Core cannot copy a file pasted from another editor once that editor's draft area is gone.
+            $problem = get_string('notice:content:pastedgone', 'local_awareness');
         }
-        $problem = text_limit::link_problem((string) $content);
         if ($problem !== null) {
             $extra['content'] = $problem;
         }
@@ -1283,7 +1286,7 @@ class notice_form extends \core\form\persistent {
      *
      * The buttons are no-submit, like core's repeat deletion, so a press saves nothing. The values
      * are exchanged through constants, which win over the submitted ones when the form renders;
-     * the rows keep their indexes, and process_slides() takes the order from the indexes, so the
+     * the rows keep their indexes, and notice_save takes the order from the indexes, so the
      * next save writes exactly what is on screen — no order column has to travel with the form.
      * A press at an end of the strip changes nothing.
      *

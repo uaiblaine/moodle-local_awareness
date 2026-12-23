@@ -273,6 +273,7 @@ $string['notice:cohort:all'] = 'Todos os usuários';
 $string['notice:content'] = 'Conteúdo';
 $string['notice:content:linktexttoolong'] = 'O link que começa com "{$a->name}" tem {$a->length} caracteres de texto, e é possível guardar no máximo {$a->max}. Coloque o link em menos palavras.';
 $string['notice:content:linktoolong'] = 'O endereço do link "{$a->name}" tem {$a->length} caracteres, e é possível guardar no máximo {$a->max}. Use um endereço mais curto.';
+$string['notice:content:pastedgone'] = 'Uma imagem ou um arquivo deste texto foi colado de outro editor e não está mais disponível lá. Remova-o e insira-o aqui novamente.';
 $string['notice:content_help'] = 'O que o diálogo diz.
 
 - O layout Imagem mostra só a imagem: ali, o que você escrever é opcional e é lido por leitores de tela como a descrição da imagem.

@@ -1,1 +1,1 @@
-s/        \$notice->withdraw\(\);\n//
+s/            \$notice->withdraw\(\);\n//
