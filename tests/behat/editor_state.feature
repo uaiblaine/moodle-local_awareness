@@ -16,6 +16,9 @@ Feature: The editor tells the truth about a notice that reaches nobody
       | title              | content            | enabled | timestart  | timeend    |
       | Expired notice     | <p>Body</p>        | 1       | 1600000000 | 1600086400 |
     When I navigate to "Awareness > Manage" in site administration
+    # Switched on, so that the window is the only reason nobody is seeing it.
+    And the following config values are set as admin:
+      | enabled | 1 | local_awareness |
     And I click on "Edit" "link" in the "Expired notice" "table_row"
     Then I should see "Published · nobody is seeing it"
     And I should see "This notice stopped displaying on"
@@ -27,6 +30,9 @@ Feature: The editor tells the truth about a notice that reaches nobody
       | title              | content            | enabled | timestart  | timeend |
       | Open ended notice  | <p>Body</p>        | 1       | 1600000000 | 0       |
     When I navigate to "Awareness > Manage" in site administration
+    # Switched on only now: a live notice opens over the page it is shown on, the list included.
+    And the following config values are set as admin:
+      | enabled | 1 | local_awareness |
     And I click on "Edit" "link" in the "Open ended notice" "table_row"
     Then I should see "Live · being shown"
     And I should not see "Published · nobody is seeing it"
@@ -38,9 +44,24 @@ Feature: The editor tells the truth about a notice that reaches nobody
       | title              | content            | enabled | timestart | timeend |
       | Perpetual notice   | <p>Body</p>        | 1       | 0         | 0       |
     When I navigate to "Awareness > Manage" in site administration
+    # Switched on only now, as above.
+    And the following config values are set as admin:
+      | enabled | 1 | local_awareness |
     And I click on "Edit" "link" in the "Perpetual notice" "table_row"
     Then I should see "Live · being shown"
     And I should not see "Published · nobody is seeing it"
+
+  Scenario: While notices are switched off for the site, a published one is not called live
+    # Off is how the plugin is installed. The page says why, above the form, and so does the list.
+    Given the following site notices exist
+      | title              | content            | enabled | timestart | timeend |
+      | Perpetual notice   | <p>Body</p>        | 1       | 0         | 0       |
+    When I navigate to "Awareness > Manage" in site administration
+    Then I should see "Notices are switched off for the whole site"
+    When I click on "Edit" "link" in the "Perpetual notice" "table_row"
+    Then I should see "Published · nobody is seeing it"
+    And I should see "Notices are switched off for the whole site"
+    And I should not see "Live · being shown"
 
   Scenario: The save-state line stops claiming a time once the form is touched
     Given the following site notices exist

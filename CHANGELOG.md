@@ -79,6 +79,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
   records. No other author can act on a notice from the list while it is being created.
 - A picture pasted from another editor that cannot be copied is an error on the text, instead of an error
   page.
+- **A video slide keeps its link when its notice is edited.** The editor opened it as an image, and
+  pressing Save, with nothing changed, took the link away.
+- Saving a notice under a layout without slides leaves the slides it has as they are, for a return to the
+  carousel, even when another tab has changed them meanwhile.
 - A slide switched from an image to a video no longer goes on showing the image, with or without its link.
 - Deleting a course waits for a save of one of its notices, which could otherwise leave slides and files
   of a notice that was gone. A notice that still cannot be deleted is in the log as "Notice left behind by

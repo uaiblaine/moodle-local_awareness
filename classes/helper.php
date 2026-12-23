@@ -97,8 +97,7 @@ class helper {
         self::apply_author_scope($data, $scope);
         $data->courseid = $scope->get_courseid();
         self::apply_layout_rules($data);
-        // Read before sanitise_data(), which keeps only the notice's own columns.
-        $slides = self::slide_rows($data);
+        $slides = self::submitted_slides($data, awareness::TEMPLATES[0]);
 
         self::sanitise_data($data);
         self::make_storable($data, $slides);
@@ -232,8 +231,7 @@ class helper {
          */
         $data->courseid = (int) $awareness->get('courseid');
         self::apply_layout_rules($data);
-        // Read before sanitise_data(), which keeps only the notice's own columns.
-        $slides = self::slide_rows($data);
+        $slides = self::submitted_slides($data, (string) $awareness->get('template'));
 
         self::sanitise_data($data);
         self::make_storable($data, $slides);
@@ -260,11 +258,11 @@ class helper {
      * why ({@see text_limit}).
      *
      * @param \stdClass $data The sanitised submission, modified in place.
-     * @param \stdClass $slides The slide rows, as slide_rows() read them.
+     * @param \stdClass|null $slides The slide rows, as submitted_slides() read them.
      * @return void
      * @throws \invalid_parameter_exception When a text is longer than its column.
      */
-    private static function make_storable(\stdClass $data, \stdClass $slides): void {
+    private static function make_storable(\stdClass $data, ?\stdClass $slides): void {
         if (isset($data->content)) {
             $data->content = notice_save::stored_text($data->content);
         }
@@ -273,7 +271,7 @@ class helper {
         if (text_limit::link_problem((string) ($data->content ?? '')) !== null) {
             $toolong[] = 'content';
         }
-        foreach ($slides->slide_videourl as $link) {
+        foreach ($slides->slide_videourl ?? [] as $link) {
             if (text_limit::problem(slide::TABLE, 'videourl', trim((string) $link)) !== null) {
                 $toolong[] = 'slide_videourl';
             }
@@ -461,6 +459,23 @@ class helper {
     }
 
     /**
+     * The slides a submission is about, or null when it says nothing of them.
+     *
+     * Only the carousel's editor shows the slides. Under another layout the browser posts nothing of them
+     * but their hidden ids, so what looks like empty rows is no wish to remove anything: the stored slides
+     * stay as they are, for a return to the carousel, and go with the notice.
+     *
+     * Called before sanitise_data(), which keeps only the notice's own columns.
+     *
+     * @param \stdClass $data The submitted data.
+     * @param string $default The layout of a submission that names none.
+     * @return \stdClass|null As {@see self::slide_rows()} gives them.
+     */
+    private static function submitted_slides(\stdClass $data, string $default): ?\stdClass {
+        return awareness::uses_slides((string) ($data->template ?? $default)) ? self::slide_rows($data) : null;
+    }
+
+    /**
      * The slide rows the form submitted, lifted out of the data before it is sanitised.
      *
      * sanitise_data() keeps only the notice's own columns, and the slides are not columns of the
@@ -494,18 +509,6 @@ class helper {
         }
         // And the choice goes along: a video slide shows no picture, with its link or still without one.
         $rows->slide_media = $media;
-
-        /*
-         * The rows of a layout that is not the carousel are kept for a return to it, out of the author's
-         * sight. A link there that cannot be stored would stop the save over a field nobody is shown.
-         */
-        if (isset($data->template) && $data->template !== 'carousel') {
-            foreach ($rows->slide_videourl as $i => $link) {
-                if (text_limit::problem(slide::TABLE, 'videourl', trim((string) $link)) !== null) {
-                    $rows->slide_videourl[$i] = '';
-                }
-            }
-        }
 
         return $rows;
     }
