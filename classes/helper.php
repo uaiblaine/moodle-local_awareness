@@ -428,6 +428,12 @@ class helper {
                 unset($data->$key);
             }
         }
+        /*
+         * Core's persistent form ends its data with the id of the notice it was built for, which is 0
+         * for a new one. Which row a save writes is never the submission's to say, and a 0 written over
+         * the id a creation has just received leaves nothing to update.
+         */
+        unset($data->id);
 
         // Cohorts, and every other audience field, were already narrowed by apply_author_scope().
     }
@@ -461,7 +467,7 @@ class helper {
      * notice; read them first, save them after.
      *
      * @param \stdClass $data The submitted data, before sanitise_data() strips what is not a column.
-     * @return \stdClass The four slide arrays, each keyed by row index.
+     * @return \stdClass The slide arrays, each keyed by row index.
      * @throws \invalid_parameter_exception When the rows list a stored slide twice.
      */
     public static function slide_rows(\stdClass $data): \stdClass {
@@ -486,6 +492,8 @@ class helper {
                 $rows->slide_videourl[$i] = '';
             }
         }
+        // And the choice goes along: a video slide shows no picture, with its link or still without one.
+        $rows->slide_media = $media;
 
         /*
          * The rows of a layout that is not the carousel are kept for a return to it, out of the author's
@@ -641,40 +649,47 @@ class helper {
      * honours no setting except cleanup_deleted_notice, exactly as a manual delete does past its gate.
      *
      * Each notice goes under its own lock, so that a save in progress cannot store slides and files of a
-     * notice that is gone. One that stays busy is left behind and reported once the others have gone;
-     * it is then a notice whose course does not exist, which readers are not shown and a site manager
-     * can delete.
+     * notice that is gone. One that cannot be deleted, because it stays busy or its deletion fails, does
+     * not keep the others or the course: it is logged ({@see \local_awareness\event\awareness_left_behind}),
+     * and is then a notice whose course does not exist, which readers are not shown and a site manager can
+     * delete from the site's list.
      *
      * @param int $courseid The course being deleted.
      * @return int How many notices went.
-     * @throws \moodle_exception When a save of one of them did not end in time; the others went.
      */
     public static function purge_course_notices(int $courseid): int {
         if ($courseid <= 0) {
             return 0;
         }
         $purged = 0;
-        $busy = [];
         foreach (awareness::get_records(['courseid' => $courseid]) as $notice) {
             $noticeid = (int) $notice->get('id');
-            $lock = self::lock_notice($noticeid);
-            if (!$lock) {
-                $busy[] = $noticeid;
-                continue;
-            }
+            $lock = false;
             try {
+                $lock = self::lock_notice($noticeid);
+                if (!$lock) {
+                    throw new \moodle_exception('locktimeout');
+                }
                 // Deleted by somebody else, or saved, while this waited.
                 if (awareness::record_exists($noticeid)) {
                     $notice->read();
                     self::purge_notice($notice);
                     $purged++;
                 }
+            } catch (\Throwable $e) {
+                \local_awareness\event\awareness_left_behind::create([
+                    'context' => \context_system::instance(),
+                    'objectid' => $noticeid,
+                    'other' => [
+                        'courseid' => $courseid,
+                        'reason' => $e instanceof \moodle_exception ? $e->errorcode : get_class($e),
+                    ],
+                ])->trigger();
             } finally {
-                $lock->release();
+                if ($lock) {
+                    $lock->release();
+                }
             }
-        }
-        if ($busy !== []) {
-            throw new \moodle_exception('locktimeout', '', '', null, 'notices ' . implode(', ', $busy));
         }
 
         return $purged;
@@ -698,11 +713,8 @@ class helper {
      */
     private static function purge_notice(awareness $notice): void {
         $noticeid = (int) $notice->get('id');
-        $params = [
-            'context' => self::event_context($notice),
-            'objectid' => $noticeid,
-            'relateduserid' => $notice->get('usermodified'),
-        ];
+        // No related user: whoever deletes the notice is the event's own user, and its last author did nothing here.
+        $params = ['context' => self::event_context($notice), 'objectid' => $noticeid];
         if ($notice->get('enabled')) {
             // Logged as what it is: a deletion that ends here has switched the notice off and no more.
             $notice->withdraw();
@@ -2545,6 +2557,7 @@ class helper {
             'id',
             false
         );
+        $files = array_filter($files, notice_save::is_the_notices(...));
         if (!empty($files)) {
             $file = reset($files);
             $url = \moodle_url::make_pluginfile_url(

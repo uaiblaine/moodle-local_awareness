@@ -32,6 +32,9 @@ final class failing_database {
     /** @var bool Whether the other request has run. */
     private bool $met = false;
 
+    /** @var bool Whether nothing is written any more once a write has failed. */
+    private bool $dies = false;
+
     /**
      * Constructor.
      *
@@ -97,10 +100,36 @@ final class failing_database {
      * @return bool True when the step reached the write that fails.
      */
     public static function stops(string $verb, string $table, \Closure $step): bool {
+        return self::run_until($verb, $table, $step, false);
+    }
+
+    /**
+     * Run a step that is killed at a write: what it would do about the failure is not done either.
+     *
+     * @param string $verb How the names of the methods that fail begin.
+     * @param string $table The table they fail on.
+     * @param \Closure $step The step.
+     * @return bool True when the step reached the write that fails.
+     */
+    public static function dies(string $verb, string $table, \Closure $step): bool {
+        return self::run_until($verb, $table, $step, true);
+    }
+
+    /**
+     * Run a step until its first write to a table.
+     *
+     * @param string $verb How the names of the methods that fail begin.
+     * @param string $table The table they fail on.
+     * @param \Closure $step The step.
+     * @param bool $dies Whether every later write fails too.
+     * @return bool True when the step reached the write that fails.
+     */
+    private static function run_until(string $verb, string $table, \Closure $step, bool $dies): bool {
         global $DB;
 
         $real = $DB;
         $DB = new self($real, $verb, $table);
+        $DB->dies = $dies;
         try {
             $step();
         } catch (\moodle_exception $e) {
@@ -124,11 +153,15 @@ final class failing_database {
      * @return mixed What the database answers.
      */
     public function __call(string $name, array $arguments): mixed {
+        if ($this->dies && $this->met && preg_match('/^(insert|update|delete|set_field)/', $name)) {
+            throw new \dml_write_exception('stopped by the test');
+        }
         if (str_starts_with($name, $this->verb) && ($arguments[0] ?? '') === $this->table) {
             if ($this->met) {
                 return $this->real->$name(...$arguments);
             }
             if ($this->during === null) {
+                $this->met = $this->dies;
                 throw new \dml_write_exception('stopped by the test');
             }
             $this->met = true;

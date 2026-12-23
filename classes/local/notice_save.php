@@ -16,6 +16,7 @@
 
 namespace local_awareness\local;
 
+use local_awareness\helper;
 use local_awareness\persistent\awareness;
 use local_awareness\persistent\linkhistory;
 use local_awareness\persistent\noticelink;
@@ -27,20 +28,20 @@ use local_awareness\persistent\slide;
  * Readers go on being served the notice while it is saved, so it is whole at every moment, the old one
  * or the new one:
  *
- *  1. {@see self::write()} adds what the new notice needs and the old one does not show: files under
- *     paths its areas do not hold yet, and slides parked under the negative of the notice's id, which
- *     no reader's query matches.
- *  2. Then the rows change together, in one transaction: links, slides and the notice. No file and no
- *     external call is inside it.
- *  3. {@see self::tidy()} removes what only the old notice used.
+ *  1. {@see self::write()} adds what the new notice needs, parked: files under paths its areas do not hold
+ *     yet, with a sort order below zero, and slides under the negative of the notice's id. What is parked
+ *     is stored and is not the notice's: no reader's query, no address and no editor gives it.
+ *  2. Then the rows change together, in one transaction: links, slides, the notice, and which files are
+ *     parked, the old notice's from now on. No file's content and no external call is inside it.
+ *  3. {@see self::tidy()} removes what is parked.
  *
- * A save that ends before the second step leaves the old notice as it was; one that ends after it leaves
- * the new one, and at most something unused, which the next save or a deletion removes.
+ * A save that ends before the second step leaves the old notice as it was, and one that ends after it
+ * leaves the new one. What either leaves parked goes with the next save that ends, or with the notice.
  *
  * What cannot be both is a file whose path stays and whose content changes: a picture uploaded again
- * under the same name, or the background image, of which a notice has one. Those are replaced by
- * tidy(), right after the rows and in one statement, so for that moment the new text is shown with the
- * old picture and never with none.
+ * under the same name. It is replaced by tidy(), right after the rows and in its place, so for that
+ * moment, or until the author uploads it again if the save ends there, the new text is shown with the old
+ * picture and never with none.
  *
  * The caller holds the notice's lock from the read of the row to the end of tidy().
  *
@@ -51,6 +52,9 @@ use local_awareness\persistent\slide;
 final class notice_save {
     /** The options of an area that holds one picture. */
     private const ONE_IMAGE = ['maxfiles' => 1, 'accepted_types' => ['image']];
+
+    /** The sort order of a stored file that is not the notice's: added by a save that has not got to it, or left by one. */
+    private const PARKED = -1;
 
     /** @var int The notice's id. */
     private readonly int $noticeid;
@@ -88,11 +92,13 @@ final class notice_save {
     /**
      * A submitted text as it is stored: every file it shows named by its place in the notice.
      *
-     * A picture pasted from another editor names that editor's draft area. It is copied into this one
-     * first, as core does when it saves the area, so that no draft address is left in the text.
+     * A picture pasted from another editor of the same author names that editor's draft area. It is copied
+     * into this one first, as core does when it saves the area. The address of somebody else's draft file
+     * stays as it was typed: core copies nothing from there, and nobody but its owner can open it.
      *
      * @param string $content The text the content editor posted.
      * @return string
+     * @throws \file_exception When a pasted file cannot be copied: it is gone, or it was in a folder.
      */
     public static function stored_text(string $content): string {
         global $USER;
@@ -107,6 +113,110 @@ final class notice_save {
     }
 
     /**
+     * Whether a stored file is the notice's, and not one a save has parked.
+     *
+     * @param \stored_file $file A file of one of the notice's areas.
+     * @return bool
+     */
+    public static function is_the_notices(\stored_file $file): bool {
+        return (int) $file->get_sortorder() >= 0;
+    }
+
+    /**
+     * Open one of the notice's areas for its editor, as file_prepare_draft_area() does, without what is parked.
+     *
+     * @param string $filearea The area, keyed by the notice.
+     * @param int $draftid The draft area submitted, left as it is; 0 to open a new one.
+     * @param int $noticeid The notice; 0 for a new one.
+     * @param string|null $text The stored text, for its files' addresses.
+     * @return array The draft area, and the text with the addresses it has there.
+     */
+    public static function open_area(string $filearea, int $draftid, int $noticeid, ?string $text = null): array {
+        $opens = $draftid <= 0;
+        $text = file_prepare_draft_area(
+            $draftid,
+            \context_system::instance()->id,
+            'local_awareness',
+            $filearea,
+            $noticeid > 0 ? $noticeid : null,
+            self::options($filearea),
+            $text
+        );
+        if ($opens) {
+            foreach (self::draft_files($draftid) as $file) {
+                if (!self::is_the_notices($file)) {
+                    $file->delete();
+                }
+            }
+        }
+
+        return [$draftid, $text];
+    }
+
+    /**
+     * The files of a submitted draft area that the area it is saved to takes, by core's own rules.
+     *
+     * Asked before anything is stored: core leaves out what is over the limits when it saves the area,
+     * and by then the notice would already count on it.
+     *
+     * @param string $filearea The area it is saved to.
+     * @param int $draftid The draft area; 0 for none.
+     * @return \stored_file[]
+     */
+    public static function accepted_files(string $filearea, int $draftid): array {
+        if ($draftid <= 0) {
+            return [];
+        }
+        $options = self::options($filearea);
+        $context = \context_system::instance();
+        $maxbytes = (int) ($options['maxbytes'] ?? 0);
+
+        $accepted = [];
+        foreach (self::draft_files($draftid) as $file) {
+            if (empty($options['subdirs']) && $file->get_filepath() !== '/') {
+                continue;
+            }
+            if ($maxbytes > 0 && $file->get_filesize() > $maxbytes) {
+                // The uploader's own limit, as core asks it: some may go over any.
+                $limit = get_user_max_upload_file_size($context, $maxbytes, 0, 0, $file->get_userid());
+                if ($limit != USER_CAN_IGNORE_FILE_SIZE_LIMITS) {
+                    continue;
+                }
+            }
+            if ($options['maxfiles'] > 0 && count($accepted) >= $options['maxfiles']) {
+                break;
+            }
+            $accepted[] = $file;
+        }
+
+        return $accepted;
+    }
+
+    /**
+     * The files of a draft area of the current user, in the order core saves them.
+     *
+     * @param int $draftid The draft area.
+     * @return \stored_file[]
+     */
+    private static function draft_files(int $draftid): array {
+        global $USER;
+
+        $contextid = \context_user::instance($USER->id)->id;
+
+        return array_values(get_file_storage()->get_area_files($contextid, 'user', 'draft', $draftid, 'id', false));
+    }
+
+    /**
+     * The options of one of the plugin's file areas.
+     *
+     * @param string $filearea The area.
+     * @return array
+     */
+    private static function options(string $filearea): array {
+        return $filearea === 'content' ? helper::get_file_editor_options() : self::ONE_IMAGE;
+    }
+
+    /**
      * Store the new notice, leaving in place what only the old one used.
      *
      * @return void
@@ -116,10 +226,10 @@ final class notice_save {
         global $DB;
 
         try {
-            $this->add_files('content', \local_awareness\helper::get_file_editor_options());
-            $this->add_files('bgimage', self::ONE_IMAGE);
+            $this->add_files('content');
+            $this->add_files('bgimage');
             if (isset($this->drafts['bgimage'])) {
-                $this->data->bgimage = (int) file_get_draft_area_info($this->drafts['bgimage'])['filecount'] > 0 ? 1 : 0;
+                $this->data->bgimage = self::accepted_files('bgimage', $this->drafts['bgimage']) === [] ? 0 : 1;
             }
             $this->prepare_slides();
 
@@ -159,18 +269,14 @@ final class notice_save {
     }
 
     /**
-     * Add the files of a submitted draft area whose path the notice's area does not hold yet.
+     * Add, parked, the files of a submitted draft area whose path the notice does not have yet.
      *
-     * The limits of the area are applied by {@see self::settle_files()}, which leaves in it what core
-     * would. A file that is only a reference to another is left to it as well.
+     * A file that is only a reference to another is left to {@see self::settle_files()}.
      *
      * @param string $filearea The area, keyed by the notice; its name is the form element's too.
-     * @param array $options The area's options.
      * @return void
      */
-    private function add_files(string $filearea, array $options): void {
-        global $USER;
-
+    private function add_files(string $filearea): void {
         $draftid = (int) file_get_submitted_draft_itemid($filearea);
         if ($draftid <= 0) {
             return;
@@ -178,12 +284,7 @@ final class notice_save {
         $this->drafts[$filearea] = $draftid;
 
         $fs = get_file_storage();
-        $usercontext = \context_user::instance($USER->id);
-        $files = array_values($fs->get_area_files($usercontext->id, 'user', 'draft', $draftid, 'id', false));
-        if ($options['maxfiles'] > 0) {
-            $files = array_slice($files, 0, $options['maxfiles']);
-        }
-        foreach ($files as $file) {
+        foreach (self::accepted_files($filearea, $draftid) as $file) {
             $place = [
                 'contextid' => \context_system::instance()->id,
                 'component' => 'local_awareness',
@@ -192,20 +293,47 @@ final class notice_save {
                 'filepath' => $file->get_filepath(),
                 'filename' => $file->get_filename(),
             ];
-            if ($file->is_external_file() || $fs->file_exists(...array_values($place))) {
+            $there = $fs->get_file(...array_values($place));
+            if ($file->is_external_file() || ($there && self::is_the_notices($there))) {
                 continue;
+            }
+            if ($there) {
+                // Left there by a save that did not end, with the content it had then.
+                $there->delete();
             }
             // A draft file keeps its source beside other things; the stored one keeps the source.
             $source = unserialize_object($file->get_source() ?? '');
             $this->added[] = $fs->create_file_from_storedfile(
-                $place + ['timemodified' => time()] + (isset($source->source) ? ['source' => $source->source] : []),
+                $place + ['timemodified' => time(), 'sortorder' => self::PARKED, 'source' => $source->source ?? null],
                 $file
             );
         }
     }
 
     /**
-     * Leave an area with what core leaves in it, taking no file away that the new notice shows.
+     * Make the submitted files the notice's, and park the ones it had and has no more.
+     *
+     * @return void
+     */
+    private function switch_files(): void {
+        foreach ($this->drafts as $filearea => $draftid) {
+            $paths = [];
+            foreach (self::accepted_files($filearea, $draftid) as $file) {
+                $paths[$file->get_filepath() . $file->get_filename()] = true;
+            }
+            $contextid = \context_system::instance()->id;
+            $files = get_file_storage()->get_area_files($contextid, 'local_awareness', $filearea, $this->noticeid, 'id', false);
+            foreach ($files as $file) {
+                $stays = isset($paths[$file->get_filepath() . $file->get_filename()]);
+                if ($stays !== self::is_the_notices($file)) {
+                    $file->set_sortorder($stays ? 0 : self::PARKED);
+                }
+            }
+        }
+    }
+
+    /**
+     * Leave an area with what core leaves in it, parked files gone, taking none away that the notice shows.
      *
      * Core's own save removes a file and adds it again when the draft one was uploaded rather than
      * opened from the area, which is every file {@see self::add_files()} added and every picture
@@ -217,15 +345,10 @@ final class notice_save {
      * @return void
      */
     private function settle_files(string $filearea, int $draftid): void {
-        global $USER;
-
         $contextid = \context_system::instance()->id;
-        $usercontext = \context_user::instance($USER->id);
-        foreach (get_file_storage()->get_area_files($usercontext->id, 'user', 'draft', $draftid, 'id', false) as $file) {
+        foreach (self::draft_files($draftid) as $file) {
             $source = unserialize_object($file->get_source() ?? '');
-            if (!is_object($source) || !isset($source->source)) {
-                $source = (object) ['source' => is_object($source) ? '' : (string) $file->get_source()];
-            }
+            $source->source ??= '';
             $source->original = \file_storage::pack_reference([
                 'contextid' => $contextid,
                 'component' => 'local_awareness',
@@ -236,14 +359,8 @@ final class notice_save {
             ]);
             $file->set_source(serialize($source));
         }
-        file_save_draft_area_files(
-            $draftid,
-            $contextid,
-            'local_awareness',
-            $filearea,
-            $this->noticeid,
-            $filearea === 'content' ? \local_awareness\helper::get_file_editor_options() : self::ONE_IMAGE
-        );
+        $options = self::options($filearea);
+        file_save_draft_area_files($draftid, $contextid, 'local_awareness', $filearea, $this->noticeid, $options);
     }
 
     /**
@@ -270,6 +387,7 @@ final class notice_save {
         $links = (array) ($this->rows->slide_videourl ?? []);
         $drafts = (array) ($this->rows->slide_image ?? []);
         $ids = (array) ($this->rows->slide_id ?? []);
+        $media = (array) ($this->rows->slide_media ?? []);
 
         $indexes = array_keys($captions + $links + $drafts);
         sort($indexes);
@@ -278,14 +396,16 @@ final class notice_save {
             $caption = trim(clean_param((string) ($captions[$i] ?? ''), PARAM_TEXT));
             $link = trim((string) ($links[$i] ?? ''));
             $draftid = (int) ($drafts[$i] ?? 0);
-            $hasimage = $draftid > 0 && (int) file_get_draft_area_info($draftid)['filecount'] > 0;
+            $hasimage = self::accepted_files(slide::FILEAREA, $draftid) !== [];
             if ($caption === '' && $link === '' && !$hasimage) {
                 continue;
             }
 
             $values = ['videourl' => $link === '' ? null : $link, 'caption' => $caption === '' ? null : $caption];
             $slide = $existing[(int) ($ids[$i] ?? 0)] ?? null;
-            if ($slide === null || self::picture_changes($slide, $draftid, $link !== '')) {
+            // Rows that do not say what the slide shows are read as they always were: a link makes it a video.
+            $isvideo = isset($media[$i]) ? $media[$i] === slide::MEDIA_VIDEO : $link !== '';
+            if ($slide === null || self::picture_changes($slide, $draftid, $isvideo)) {
                 $slide = new slide(0, (object) (['noticeid' => -$this->noticeid] + $values));
                 $slide->create();
                 if ($hasimage) {
@@ -308,27 +428,25 @@ final class notice_save {
      *
      * @param slide $slide The slide.
      * @param int $draftid The row's draft area; 0 when the row carries no picture field.
-     * @param bool $haslink Whether the row shows a video, which leaves no place for a picture.
+     * @param bool $isvideo Whether the row shows a video, which leaves no place for a picture.
      * @return bool
      */
-    private static function picture_changes(slide $slide, int $draftid, bool $haslink): bool {
-        global $USER;
-
+    private static function picture_changes(slide $slide, int $draftid, bool $isvideo): bool {
         $stored = $slide->get_image();
         if ($draftid <= 0) {
-            return $stored !== null && $haslink;
+            return $stored !== null && $isvideo;
         }
         $describe = static fn(\stored_file $file): array => [
             $file->get_filepath(), $file->get_filename(), $file->get_contenthash(), $file->get_author(), $file->get_license(),
         ];
-        $usercontext = \context_user::instance($USER->id);
-        $files = get_file_storage()->get_area_files($usercontext->id, 'user', 'draft', $draftid, 'id', false);
+        $files = self::accepted_files(slide::FILEAREA, $draftid);
 
-        return array_map($describe, array_values($files)) !== ($stored === null ? [] : [$describe($stored)]);
+        return array_map($describe, $files) !== ($stored === null ? [] : [$describe($stored)]);
     }
 
     /**
-     * Change the rows: the links of the text, the slides and their order, and the notice with its text.
+     * Change the rows: the links of the text, the slides and their order, whose the files are, and the
+     * notice with its text.
      *
      * @return void
      */
@@ -349,6 +467,7 @@ final class notice_save {
             }
         }
 
+        $this->switch_files();
         awareness::update_notice_data($this->notice, $this->data);
     }
 
@@ -398,7 +517,7 @@ final class notice_save {
     /**
      * Remove what this save added, because it did not get to the rows.
      *
-     * Tidiness only: none of it is shown to anybody. What stopped the save is what the author has to be
+     * Tidiness only: it is parked, so nobody is given any of it. What stopped the save is what the author has to be
      * told, so a failure here is not raised over it.
      *
      * @return void

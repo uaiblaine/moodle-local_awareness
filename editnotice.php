@@ -157,14 +157,10 @@ if ($formaction) {
     // notice id is known.
 
     // Prepare draft area for background image.
-    $bgdraftitemid = file_get_submitted_draft_itemid('bgimage');
-    file_prepare_draft_area(
-        $bgdraftitemid,
-        context_system::instance()->id,
-        'local_awareness',
+    [$bgdraftitemid] = \local_awareness\local\notice_save::open_area(
         'bgimage',
-        $noticeid ? $noticeid : 0,
-        ['maxfiles' => 1, 'accepted_types' => ['image']]
+        (int) file_get_submitted_draft_itemid('bgimage'),
+        $noticeid
     );
     // Inject the draft item ID so the form's file picker shows existing files.
     $mform->set_data(['bgimage' => $bgdraftitemid]);

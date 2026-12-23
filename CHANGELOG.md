@@ -74,14 +74,16 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
   its slides one after the other, and one that stopped half way left the notice live with slides or
   pictures missing, or with a text that pointed at the author's own draft files. The old notice is now
   shown until the new one is complete, and a save that stops before that leaves it as it was. A picture
-  uploaded again under the same name, and the background image, are replaced a moment after the text. A
+  uploaded again under the same name is replaced a moment after the text. A
   new notice is shown only once it is complete; a creation that stops leaves a draft, which the log
   records. No other author can act on a notice from the list while it is being created.
-- A picture pasted from another editor and gone from there since is an error on the text, instead of an
-  error page.
-- A slide switched from an image to a video no longer goes on showing the image.
+- A picture pasted from another editor that cannot be copied is an error on the text, instead of an error
+  page.
+- A slide switched from an image to a video no longer goes on showing the image, with or without its link.
 - Deleting a course waits for a save of one of its notices, which could otherwise leave slides and files
-  of a notice that was gone.
+  of a notice that was gone. A notice that still cannot be deleted is in the log as "Notice left behind by
+  a deleted course", for a site manager to delete from the site's list.
+- The log names whoever disabled or deleted a notice, where it named the notice's last author.
 - **A text too long to be kept is refused on its field, with its length and the limit.** A link in the
   text whose address or words pass 1,333 characters, a title, a page path, a video link, a slide's
   link or a width or height too long for its column ended the save in a database error, some of them

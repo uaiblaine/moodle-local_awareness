@@ -140,6 +140,7 @@ $string['event:disable'] = 'Notice disabled';
 $string['event:dismiss'] = 'Notice dismissed';
 $string['event:enable'] = 'Notice enabled';
 $string['event:estimateaudience'] = 'Audience estimate requested';
+$string['event:leftbehind'] = 'Notice left behind by a deleted course';
 $string['event:reset'] = 'Notice reset';
 $string['event:update'] = 'Notice updated';
 $string['filter_category'] = 'Category';
@@ -274,7 +275,7 @@ $string['notice:cohort:all'] = 'All users';
 $string['notice:content'] = 'Content';
 $string['notice:content:linktexttoolong'] = 'The link that starts with "{$a->name}" has {$a->length} characters of text, and at most {$a->max} can be kept. Put the link on fewer words.';
 $string['notice:content:linktoolong'] = 'The address of the link "{$a->name}" has {$a->length} characters, and at most {$a->max} can be kept. Use a shorter address.';
-$string['notice:content:pastedgone'] = 'A picture or file in this text was pasted from another editor and is no longer available there. Remove it and insert it here again.';
+$string['notice:content:pastedgone'] = 'A picture or file pasted from another editor could not be copied into this text. Remove it and insert it here again.';
 $string['notice:content_help'] = 'What the dialogue says.
 
 - The Image layout shows only the image: there, what you write is optional and is read to screen-reader users as the image\'s description.
