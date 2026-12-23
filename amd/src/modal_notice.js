@@ -301,15 +301,21 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
 
         /**
          * Set custom modal dimensions.
+         *
+         * The dialogue is never wider than the screen, whatever width the author typed: 600px on a
+         * phone would leave the text and the close button outside it. The rem is the margin
+         * Bootstrap keeps around a dialogue there.
+         *
          * @param {string} width Custom width (e.g. '600px', '80%', '50vw') or empty for default.
          * @param {string} height Custom height (e.g. '400px', '70%', '50vh') or empty for default.
          */
         ModalNotice.prototype.setModalSize = function(width, height) {
-            var modalDialog = this.getModal().find('.modal-dialog');
+            // The .modal-dialog element itself, so a search for that class inside it finds nothing.
+            var modalDialog = this.getModal();
             var modalContent = this.getModal().find('.modal-content');
 
             if (width) {
-                modalDialog.css({'max-width': 'none', 'width': width});
+                modalDialog.css({'max-width': 'calc(100% - 1rem)', 'width': width});
             } else {
                 modalDialog.css({'max-width': '', 'width': ''});
             }

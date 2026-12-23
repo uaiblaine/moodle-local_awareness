@@ -29,8 +29,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
  * A source scan pins a shape rather than a behaviour, which is why each assertion below names the
  * defect it exists for. What it buys is that deleting either guard fails a test.
  *
- * The contracts are with the four web services those modules call: the estimator's request and
- * its poll, and the notice's two writes.
+ * The contracts are with the web services those modules call: the estimator's request and its
+ * poll, the notice's two writes, the two previews, and the notice list core reads for its filters.
  *
  * @package    local_awareness
  * @copyright  2026 Anderson Blaine
@@ -40,6 +40,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(\local_awareness\external\get_estimate::class)]
 #[CoversClass(\local_awareness\external\dismiss_notice::class)]
 #[CoversClass(\local_awareness\external\acknowledge_notice::class)]
+#[CoversClass(\local_awareness\external\preview_notice::class)]
+#[CoversClass(\local_awareness\external\render_notice::class)]
+#[CoversClass(\local_awareness\table\all_notices::class)]
 final class async_contract_test extends \basic_testcase {
     /**
      * Absolute path to the plugin root.
@@ -250,5 +253,136 @@ final class async_contract_test extends \basic_testcase {
             substr_count($source, 'trigger(true)'),
             'both the calculate and the retry button must force a recount; a click always asks.'
         );
+    }
+
+    /**
+     * A change that leaves the rules alone never announces a computation, and one that changes them is never hidden.
+     *
+     * Announced before the rules were compared, "Computing" stayed on screen for good after a word
+     * typed in the title. In manual mode the opposite held: the number of the previous rules kept its
+     * "computed at" line. Both halves are read in the function every change goes through.
+     */
+    public function test_the_estimate_says_whether_its_number_still_answers_for_the_form(): void {
+        $source = $this->amd_source('audience_estimator.js');
+        $body = $this->body_after($source, 'function debouncedTrigger()');
+
+        $compared = strpos($body, 'json === state.lastCriteriaJson');
+        $announced = strpos($body, 'state.strings.autoPending');
+        $this->assertNotFalse($compared, 'unchanged rules are not told apart before the wait is announced');
+        $this->assertNotFalse($announced, 'the wait is no longer announced here, so the order below proves nothing');
+        $this->assertLessThan($announced, $compared, 'the wait is announced before the rules are compared');
+
+        $this->assertStringContainsString('refreshStatus(json);', $body, 'a change in manual mode says nothing');
+        $this->assertStringContainsString('state.strings.rulesChanged', $this->body_after($source, 'function refreshStatus(json)'));
+        $this->assertStringContainsString("rulesChanged: byKey['audience:state:changed']", $source);
+        $this->assertStringContainsString('state.answeredJson = state.lastCriteriaJson;', $this->body_after(
+            $source,
+            'function handleReady(response)'
+        ), 'the answer no longer records the rules it was given for');
+    }
+
+    /**
+     * The list's filters: the newest choice wins, and a list that could not be read says so.
+     *
+     * Core replaces the element a request was sent for, so two requests for one element drew the
+     * first answer and lost the second. Each request gets an element of its own, put in place of the
+     * one an older request would fill. The message stands outside the table, with its own button, and
+     * the choice is forgotten on failure, or trying again would find nothing changed.
+     */
+    public function test_the_list_filters_draw_the_newest_choice_or_say_why_not(): void {
+        $source = $this->amd_source('manage_list.js');
+        $apply = $this->body_after($source, 'const createApply = root =>', "\n};");
+
+        $superseded = strpos($apply, 'const table = supersede(current);');
+        $this->assertNotFalse($superseded, 'the request before this one can still draw its answer');
+        $this->assertLessThan(strpos($apply, 'refreshTableContent(table)'), $superseded);
+        $supersede = $this->body_after($source, 'const supersede = table =>', "\n};");
+        $this->assertStringContainsString('table.replaceWith(copy);', $supersede);
+
+        $failure = substr($apply, (int) strpos($apply, '.catch('));
+        $this->assertStringContainsString('wanted = null;', $failure, 'trying again would find nothing changed');
+        $this->assertStringContainsString('showFailure(root, true);', $failure, 'a failed read says nothing');
+        $this->assertSame(
+            1,
+            preg_match_all('/setFilters\(\w/', $source),
+            'a second caller of setFilters() reaches the table past the rules above'
+        );
+
+        $page = file_get_contents($this->plugin_root() . '/templates/manage/page.mustache');
+        $this->assertMatchesRegularExpression(
+            '~<div[^>]*data-region="local-awareness-loaderror"[^>]*role="alert"[^>]*hidden>'
+                . '.*?data-action="retry-filters".*?</div>~s',
+            $page,
+            'the page carries no message with a way to try again'
+        );
+        $this->assertLessThan(strpos($page, '{{{tablehtml}}}'), strpos($page, 'local-awareness-loaderror'));
+    }
+
+    /**
+     * A second click on a preview while the first one loads opens nothing.
+     *
+     * Both dialogues are built after a request, so a double click built two, one over the other.
+     */
+    public function test_a_preview_on_its_way_is_not_opened_twice(): void {
+        $modules = [
+            'preview.js' => 'const openPreview = async(link) =>',
+            'editor_preview.js' => 'const openPreview = async(trigger) =>',
+        ];
+        foreach ($modules as $module => $needle) {
+            $body = $this->body_after($this->amd_source($module), $needle, "\n};");
+            $this->assertMatchesRegularExpression(
+                '/^\s*\{\s*if \(opening\) \{\s*return;/',
+                $body,
+                "{$module} starts a second dialogue"
+            );
+            $final = substr($body, (int) strpos($body, '} finally {'));
+            $this->assertStringContainsString('opening = false;', $final, "{$module} never opens a preview again after a failure");
+        }
+    }
+
+    /**
+     * The competency picker keeps what was ticked across searches, and draws only the latest one.
+     *
+     * The list holds one framework or one search at a time. Ticks read from it dropped those of the
+     * search before, and a rule lost that way reaches more people than the author meant.
+     */
+    public function test_the_competency_picker_keeps_its_ticks_and_draws_the_latest_list(): void {
+        $source = $this->amd_source('notice_form.js');
+        $picker = substr($source, (int) strpos($source, 'var chosen = {};'));
+        $this->assertStringStartsWith('var chosen', $picker, 'the picker has no memory of its own');
+
+        $save = $this->body_after($picker, 'ModalEvents.save, function(evt)', "\n                        });");
+        $this->assertStringContainsString('Object.keys(chosen)', $save, 'the save does not read the memory');
+        $this->assertStringNotContainsString(':checked', $save, 'the save reads the list on screen');
+        $this->assertStringContainsString('flattenTree(tree, existingIds, chosen)', $picker, 'a redrawn list forgets the ticks');
+
+        $load = $this->body_after($picker, 'var loadCompetencies = function(', "\n                        };");
+        $this->assertStringContainsString('var mine = ++sequence;', $load);
+        $this->assertSame(2, substr_count($load, 'if (mine !== sequence)'), 'an old answer or an old failure is drawn');
+        $this->assertStringContainsString('result && mine === sequence', $load, 'a list rendered late is drawn');
+
+        // Adding and removing a rule both tell the form, or the estimate keeps the number of the rules before.
+        $this->assertSame(2, substr_count($source, 'announceRules();'), 'a change of the rules raises no event');
+        $this->assertStringContainsString("dispatchEvent(new Event('change', {bubbles: true}))", $source);
+
+        $items = file_get_contents($this->plugin_root() . '/templates/competency_picker_items.mustache');
+        $this->assertStringContainsString('{{#existing}}disabled{{/existing}} {{#checked}}checked{{/checked}}', $items);
+    }
+
+    /**
+     * The bundles of the modules above were rebuilt with them.
+     */
+    public function test_the_built_lists_and_previews_carry_their_guards(): void {
+        $built = [
+            'audience_estimator' => 'audience:state:changed',
+            'manage_list' => 'local-awareness-loaderror',
+            'preview' => 'aria-busy',
+            'editor_preview' => 'aria-busy',
+            'notice_form' => 'Object.keys(chosen)',
+        ];
+        foreach ($built as $module => $trace) {
+            $bundle = (string) file_get_contents($this->plugin_root() . "/amd/build/{$module}.min.js");
+            $this->assertStringContainsString($trace, $bundle, "amd/build/{$module}.min.js predates its source: rebuild it");
+        }
     }
 }

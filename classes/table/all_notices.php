@@ -19,6 +19,7 @@ namespace local_awareness\table;
 use local_awareness\audience\notice_audience;
 use local_awareness\helper;
 use local_awareness\local\author_scope;
+use local_awareness\local\editor_state;
 use local_awareness\local\group_scope;
 use local_awareness\local\collision;
 use local_awareness\local\plaintext;
@@ -560,7 +561,15 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
          * clip the last row's menu.
          */
         $menu = new \core\output\action_menu();
-        $menu->set_kebab_trigger(get_string('actions'));
+        /*
+         * Named after the notice: every row carries the same actions, and a list of links or buttons
+         * read out of its table says which row each belongs to only through its name. Core prints the
+         * trigger's text as markup and escapes its title and its label, so each gets its own spelling.
+         */
+        $menulabel = get_string('manage:actions:menu', 'local_awareness', $this->plain_title($awareness));
+        $menu->triggerattributes = ['title' => $menulabel];
+        $menu->set_kebab_trigger(s($menulabel));
+        $menu->set_action_label($menulabel);
 
         /*
          * A viewer who may not manage this notice gets the preview and, where they may read them,
@@ -590,7 +599,7 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
                 $action($name),
                 new \pix_icon($icon, ''),
                 $label,
-                ['title' => $label, 'aria-label' => $label, 'class' => 'local-awareness-action']
+                ['title' => $label, 'aria-label' => $this->action_name($label, $awareness), 'class' => 'local-awareness-action']
             ));
         }
 
@@ -606,7 +615,7 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
             $previewlabel,
             [
                 'title' => $previewlabel,
-                'aria-label' => $previewlabel,
+                'aria-label' => $this->action_name($previewlabel, $awareness),
                 'class' => 'local-awareness-action notice-preview',
                 'data-noticeid' => (int) $awareness->get('id'),
             ]
@@ -636,6 +645,32 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
         }
 
         return $OUTPUT->render($menu);
+    }
+
+    /**
+     * The accessible name of a row's icon link: the action, then the notice it acts on.
+     *
+     * It starts with the visible tooltip, so what a voice user reads is what they can say.
+     *
+     * @param string $label The action.
+     * @param awareness $awareness The notice.
+     * @return string Plain text, for an attribute.
+     */
+    private function action_name(string $label, awareness $awareness): string {
+        return get_string('manage:actions:named', 'local_awareness', (object) [
+            'action' => $label,
+            'title' => $this->plain_title($awareness),
+        ]);
+    }
+
+    /**
+     * The notice's title as plain text, spelt as the title column's tooltip spells it.
+     *
+     * @param awareness $awareness The notice.
+     * @return string
+     */
+    private function plain_title(awareness $awareness): string {
+        return plaintext::format($awareness->get('title'), \context_system::instance());
     }
 
     /**
@@ -707,7 +742,7 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
             $previewlabel,
             [
                 'title' => $previewlabel,
-                'aria-label' => $previewlabel,
+                'aria-label' => $this->action_name($previewlabel, $awareness),
                 'class' => 'local-awareness-action notice-preview',
                 'data-noticeid' => (int) $awareness->get('id'),
             ]
@@ -810,6 +845,9 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
             $now = time();
             if ($end && $end < $now) {
                 $statekey = 'notice:validity:expired';
+            } else if (editor_state::window_problems(1, $start, $end, $now) !== []) {
+                // An expiry on or before a start still to come: "scheduled" would promise a day that never arrives.
+                $statekey = 'notice:validity:never';
             } else if ($start && $start > $now) {
                 $statekey = 'notice:validity:scheduled';
             } else {
@@ -986,7 +1024,7 @@ class all_notices extends table_sql implements \core_table\dynamic, renderable {
          */
         $context = \context_system::instance();
         $title = format_string($awareness->get('title'), true, ['context' => $context]);
-        $titleplain = plaintext::format($awareness->get('title'), $context);
+        $titleplain = $this->plain_title($awareness);
 
         /*
          * The path is PARAM_RAW too, but a URL pattern rather than prose: it is passed raw and

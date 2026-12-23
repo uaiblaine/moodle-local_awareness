@@ -894,4 +894,31 @@ final class all_notices_test extends \advanced_testcase {
 
         $this->assertSame(['mine a', 'mine b'], $this->titles_of($table));
     }
+
+    /**
+     * A window no moment satisfies is not called scheduled: nobody will ever see the notice.
+     *
+     * The editor refuses such dates now, but the rows saved before still hold them. The notice
+     * scheduled in order is the control.
+     */
+    public function test_a_window_that_never_opens_is_not_called_scheduled(): void {
+        $now = time();
+        $method = new \ReflectionMethod(all_notices::class, 'col_validity');
+        $table = new all_notices('test', new \moodle_url('/local/awareness/managenotice.php'));
+        $label = fn(int $start, int $end): string => $method->invoke(
+            $table,
+            $this->notice(['timestart' => $start, 'timeend' => $end])
+        );
+        $never = get_string('notice:validity:never', 'local_awareness');
+        $scheduled = get_string('notice:validity:scheduled', 'local_awareness');
+
+        foreach ([$now + DAYSECS, $now + WEEKSECS] as $end) {
+            $cell = $label($now + WEEKSECS, $end);
+            $this->assertStringContainsString($never, $cell);
+            $this->assertStringNotContainsString($scheduled, $cell);
+        }
+        $cell = $label($now + DAYSECS, $now + WEEKSECS);
+        $this->assertStringContainsString($scheduled, $cell);
+        $this->assertStringNotContainsString($never, $cell);
+    }
 }

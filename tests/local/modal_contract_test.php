@@ -273,6 +273,36 @@ final class modal_contract_test extends \basic_testcase {
     }
 
     /**
+     * The author's width reaches the dialogue, and stops at the screen's.
+     *
+     * getModal() is the .modal-dialog element already, so a search for that class inside it finds
+     * nothing: the field was offered, saved and previewed, and did nothing on any layout.
+     */
+    public function test_the_author_width_reaches_the_dialogue_and_stops_at_the_screen(): void {
+        $this->assertMatchesRegularExpression(
+            '/<div class="modal-dialog[^"]*"[^>]*data-region="modal"/',
+            $this->read('templates/modal_notice.mustache'),
+            'the element getModal() returns is no longer the .modal-dialog, so the lines below prove nothing'
+        );
+
+        $source = $this->read('amd/src/modal_notice.js');
+        $this->assertStringContainsString('ModalNotice.prototype.setModalSize = ', $source);
+        $setter = substr($source, (int) strpos($source, 'ModalNotice.prototype.setModalSize = '));
+        $setter = substr($setter, 0, (int) strpos($setter, "\n        };"));
+        $this->assertStringContainsString('var modalDialog = this.getModal();', $setter);
+        $this->assertMatchesRegularExpression(
+            "/modalDialog\.css\(\{'max-width': 'calc\(100% - 1rem\)', 'width': width\}\)/",
+            $setter,
+            'a width typed for a desktop is wider than a phone'
+        );
+        $this->assertStringContainsString(
+            'calc(100% - 1rem)',
+            $this->read('amd/build/modal_notice.min.js'),
+            'amd/build/modal_notice.min.js predates its source: rebuild it'
+        );
+    }
+
+    /**
      * Neither language pack claims that acknowledgement logs the reader out.
      *
      * Acknowledgement records the reader's consent and nothing else: the plugin never ends a

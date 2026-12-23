@@ -1,1 +1,1 @@
-s/update_locked_notice\(\$awareness->read\(\),/update_locked_notice(\$awareness,/
+s/\$awareness->read\(\);\n(            self::require_group_reach)/$1/

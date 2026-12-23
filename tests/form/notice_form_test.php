@@ -16,6 +16,7 @@
 
 namespace local_awareness\form;
 
+use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\persistent\awareness;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -822,5 +823,79 @@ final class notice_form_test extends \advanced_testcase {
         $children = \core_competency\api::list_frameworks('shortname', 'ASC', 0, 0, $context, 'children', true);
         $this->assertNotEmpty($parents, 'walking up from the course reaches the framework');
         $this->assertEmpty($children, 'walking down from the course reaches nothing, on any site');
+    }
+
+    /**
+     * Two dates that no moment can satisfy are refused on the expiry, and only when they count.
+     *
+     * The equal case is refused too, because the window is open from the start up to, and not
+     * including, the end. A perpetual notice posts the dates it hides, so they are not judged; a
+     * date in order, or no date on one side, is accepted.
+     */
+    public function test_an_expiry_that_is_not_after_the_start_is_refused(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $now = time();
+        $scopes = [
+            'site' => author_scope::site(),
+            'course' => author_scope::course((int) $this->getDataGenerator()->create_course()->id),
+        ];
+        $refused = ['timeend' => get_string('notice:expiry:notafterstart', 'local_awareness')];
+        $cases = [
+            'the end before the start' => [0, $now + DAYSECS, $now + HOURSECS, $refused],
+            'the end at the start' => [0, $now + DAYSECS, $now + DAYSECS, $refused],
+            'the end after the start' => [0, $now + DAYSECS, $now + DAYSECS + MINSECS, []],
+            'no end' => [0, $now + DAYSECS, 0, []],
+            'perpetual, whatever the hidden dates say' => [1, $now + DAYSECS, $now + HOURSECS, []],
+        ];
+        foreach ($scopes as $where => $scope) {
+            $form = new notice_form(null, ['persistent' => null, 'id' => 0, 'scope' => $scope]);
+            $method = new \ReflectionMethod($form, 'extra_validation');
+            foreach ($cases as $label => [$perpetual, $timestart, $timeend, $expected]) {
+                $errors = [];
+                $data = (object) [
+                    'content' => ['text' => '<p>Body</p>', 'format' => FORMAT_HTML],
+                    'perpetual' => $perpetual,
+                    'timestart' => $timestart,
+                    'timeend' => $timeend,
+                ];
+                $this->assertSame($expected, $method->invokeArgs($form, [$data, [], &$errors]), "{$where}: {$label}");
+            }
+        }
+    }
+
+    /**
+     * The category picker names where each category sits, so two of one name are told apart.
+     *
+     * A hidden category is still offered, and the options follow the category tree. The rule chip
+     * of the audience panel spells the same name.
+     */
+    public function test_the_category_picker_shows_the_full_path(): void {
+        global $PAGE;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $PAGE->set_url(new \moodle_url('/local/awareness/editnotice.php'));
+
+        $generator = $this->getDataGenerator();
+        $science = $generator->create_category(['name' => 'Science & Tech']);
+        $arts = $generator->create_category(['name' => 'Arts', 'visible' => 0]);
+        $inscience = $generator->create_category(['name' => 'Year 1', 'parent' => $science->id]);
+        $inarts = $generator->create_category(['name' => 'Year 1', 'parent' => $arts->id]);
+
+        $html = (new notice_form(null, ['persistent' => null, 'id' => 0]))->render();
+        $options = $this->option_texts($html, 'filter_category');
+        $expected = ['Science &amp; Tech', 'Science &amp; Tech / Year 1', 'Arts', 'Arts / Year 1'];
+        $this->assertSame($expected, array_values(array_intersect($options, $expected)));
+        $this->assertNotContains('Year 1', $options);
+
+        $ids = [(int) $inscience->id, (int) $inarts->id];
+        $this->assertSame(
+            ['Science &amp; Tech / Year 1', 'Arts / Year 1'],
+            array_values(array_intersect_key(helper::get_category_options(), array_flip($ids)))
+        );
+        $rules = \local_awareness\audience\rule_describer::describe('filter_category', $ids);
+        $this->assertStringContainsString('Science &amp; Tech / Year 1', $rules);
+        $this->assertStringContainsString('Arts / Year 1', $rules);
     }
 }

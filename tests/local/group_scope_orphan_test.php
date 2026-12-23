@@ -88,4 +88,47 @@ final class group_scope_orphan_test extends \advanced_testcase {
         );
         $this->assertSame($noticeid, (int) $response['data']['id']);
     }
+
+    /**
+     * One group notice of a course that is gone does not keep every other notice from its readers.
+     *
+     * Its groups are looked up through the course's context, which throws once the course is gone:
+     * the list of notices failed as a whole, for everybody, on every page the notice's rules
+     * admitted. The notice reaches nobody, and the site notice beside it is still delivered.
+     */
+    public function test_a_group_notice_whose_course_is_gone_breaks_nobody_s_page(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $group = $generator->create_group(['courseid' => $course->id]);
+        $member = $generator->create_and_enrol($course, 'student');
+        $generator->create_group_member(['groupid' => $group->id, 'userid' => $member->id]);
+        $plugin = $generator->get_plugin_generator('local_awareness');
+        $orphan = $plugin->create_notice([
+            'title' => 'Orphan',
+            'courseid' => (int) $course->id,
+            'filtervalues' => json_encode(['filter_groups' => [(int) $group->id]]),
+        ]);
+        $plugin->create_notice(['title' => 'For everyone']);
+        $titles = static fn(): array => array_values(array_map(
+            static fn(awareness $notice): string => $notice->get('title'),
+            helper::retrieve_user_notices('/my/')
+        ));
+
+        $this->setUser($member);
+        $this->assertTrue(helper::user_in_notice_groups($orphan, (int) $member->id), 'the control: the course has the group');
+        $this->assertSame(['Orphan', 'For everyone'], $titles());
+
+        $DB->delete_records('context', ['contextlevel' => CONTEXT_COURSE, 'instanceid' => $course->id]);
+        $DB->delete_records('course', ['id' => $course->id]);
+        \context_helper::reset_caches();
+        \cache_helper::purge_all();
+
+        $this->assertFalse(helper::user_in_notice_groups($orphan, (int) $member->id));
+        $this->assertSame(['For everyone'], $titles());
+        $this->assertTrue(helper::has_candidate_notices());
+    }
 }

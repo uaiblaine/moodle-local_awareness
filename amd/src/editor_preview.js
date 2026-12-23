@@ -59,6 +59,9 @@ const SERVICES = {
     preview: 'local_awareness_preview_notice',
 };
 
+/** Whether a dialogue is on its way: a second click before it shows would open a second one over it. */
+let opening = false;
+
 /**
  * The notice body as HTML, from whichever editor the site runs.
  *
@@ -169,9 +172,15 @@ const bindPreviewExits = (modal, trigger) => {
  * Open the preview on whatever the form currently says.
  *
  * @param {HTMLElement} trigger The button that opened it, so focus comes back to it.
- * @returns {Promise} Resolves once the dialogue is showing.
+ * @returns {Promise} Resolves once the dialogue is showing, or at once while another is on its way.
  */
 const openPreview = async(trigger) => {
+    if (opening) {
+        return;
+    }
+    opening = true;
+    trigger.setAttribute('aria-busy', 'true');
+
     /*
      * The whole open is registered as pending work, not just the modal's creation: nothing is in
      * flight while the strings resolve, so a page watched for quiescence looks settled during a
@@ -207,6 +216,8 @@ const openPreview = async(trigger) => {
         modal.setAnimation(payload.animation);
         modal.getModal().focus();
     } finally {
+        opening = false;
+        trigger.removeAttribute('aria-busy');
         pending.resolve();
     }
 };
