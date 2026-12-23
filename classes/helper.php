@@ -17,8 +17,8 @@
 namespace local_awareness;
 
 use local_awareness\local\author_scope;
-use local_awareness\local\content_links;
 use local_awareness\local\group_scope;
+use local_awareness\local\notice_save;
 use local_awareness\local\page_probe;
 use local_awareness\local\plaintext;
 use local_awareness\local\role_scope;
@@ -71,27 +71,6 @@ class helper {
     ];
 
     /**
-     * Save the content editor's draft files and register the content's links for click tracking.
-     *
-     * @param \local_awareness\persistent\awareness $awareness Notice.
-     */
-    public static function process_content(awareness $awareness) {
-        $draftitemid = file_get_submitted_draft_itemid('content');
-        $content = file_save_draft_area_files(
-            $draftitemid,
-            \context_system::instance()->id,
-            'local_awareness',
-            'content',
-            $awareness->get('id'),
-            self::get_file_editor_options(),
-            $awareness->get('content')
-        );
-
-        $content = self::update_hyperlinks($awareness, $content);
-        $awareness->set('content', $content);
-    }
-
-    /**
      * Create new notice
      *
      * The scope is who the notice is written as, and it becomes the notice's owner: a course, or the
@@ -121,20 +100,27 @@ class helper {
         // Read before sanitise_data(), which keeps only the notice's own columns.
         $slides = self::slide_rows($data);
 
-        // Create new notice.
         self::sanitise_data($data);
-        $enabled = self::hold_back($data, $slides, 1);
-        $awareness = awareness::create_new_notice($data);
-        self::write_parts($awareness, $slides, $enabled);
+        self::make_storable($data, $slides);
+        $data->enabled = (int) ($data->enabled ?? 1);
 
-        // Log created event.
-        $params = [
-            'context' => self::event_context($awareness),
-            'objectid' => $awareness->get('id'),
-            'relateduserid' => $awareness->get('usermodified'),
-        ];
-        $event = \local_awareness\event\awareness_created::create($params);
-        $event->trigger();
+        [$awareness, $lock] = self::insert_locked($data);
+        try {
+            // Logged once the notice exists, so a save that ends here leaves no draft nobody can account for.
+            $params = [
+                'context' => self::event_context($awareness),
+                'objectid' => $awareness->get('id'),
+                'relateduserid' => $awareness->get('usermodified'),
+            ];
+            $event = \local_awareness\event\awareness_created::create($params);
+            $event->trigger();
+
+            $save = new notice_save($awareness, $data, $slides);
+            $save->write();
+            $save->tidy();
+        } finally {
+            $lock->release();
+        }
 
         return \local_awareness\audience\notice_audience::refresh($awareness);
     }
@@ -250,11 +236,11 @@ class helper {
         $slides = self::slide_rows($data);
 
         self::sanitise_data($data);
-        $enabled = self::hold_back($data, $slides, (int) $awareness->get('enabled'));
-        awareness::update_notice_data($awareness, $data);
-        self::write_parts($awareness, $slides, $enabled);
+        self::make_storable($data, $slides);
+        $save = new notice_save($awareness, $data, $slides);
+        $save->write();
 
-        // Log updated event.
+        // Log updated event. The notice is the new one from here on, whatever happens to what it no longer uses.
         $params = [
             'context' => self::event_context($awareness),
             'objectid' => $awareness->get('id'),
@@ -262,35 +248,25 @@ class helper {
         ];
         $event = \local_awareness\event\awareness_updated::create($params);
         $event->trigger();
+        $save->tidy();
 
         return true;
     }
 
     /**
-     * Make a submission safe to store before its files, links and slides are.
+     * Name the text's files as they are stored, and refuse a text its column cannot hold.
      *
-     * Those are written after the row, one by one, and no transaction covers them: it would be held
-     * across file copies and cache purges. So the row goes in switched off and
-     * {@see self::write_parts()} switches it on last; a save that stops half way, however it stops,
-     * leaves a notice nobody is shown. Its text names its files as it will once they are copied, never
-     * as the author's drafts, which nobody else can open.
-     *
-     * A text its column cannot hold is refused here, while nothing is written yet; the form has shown
-     * the author why ({@see text_limit}).
+     * Before the first write of a save, which nothing covers as a whole; the form has shown the author
+     * why ({@see text_limit}).
      *
      * @param \stdClass $data The sanitised submission, modified in place.
      * @param \stdClass $slides The slide rows, as slide_rows() read them.
-     * @param int $default The state of a submission that names none.
-     * @return int The state the notice is to be left in.
+     * @return void
      * @throws \invalid_parameter_exception When a text is longer than its column.
      */
-    private static function hold_back(\stdClass $data, \stdClass $slides, int $default): int {
-        $enabled = (int) ($data->enabled ?? $default);
-        $data->enabled = 0;
-
-        $draftitemid = file_get_submitted_draft_itemid('content');
-        if ($draftitemid && isset($data->content)) {
-            $data->content = file_rewrite_urls_to_pluginfile($data->content, $draftitemid);
+    private static function make_storable(\stdClass $data, \stdClass $slides): void {
+        if (isset($data->content)) {
+            $data->content = notice_save::stored_text($data->content);
         }
 
         $toolong = array_keys(text_limit::problems(awareness::TABLE, (array) $data));
@@ -305,25 +281,39 @@ class helper {
         if ($toolong !== []) {
             throw new \invalid_parameter_exception('Refused, longer than its column: ' . implode(', ', $toolong));
         }
-
-        return $enabled;
     }
 
     /**
-     * Store what hangs off a notice's row, then put the notice in the state its author asked for.
+     * Insert a new notice, switched off, and hold its lock.
      *
-     * @param awareness $awareness The notice, stored by a submission {@see self::hold_back()} prepared.
-     * @param \stdClass $slides The slide rows, as slide_rows() read them.
-     * @param int $enabled The state to leave it in.
+     * Switched off because its files, links and slides are keyed by the id it gets here: a creation that
+     * ends before they are stored leaves a draft. The lock is taken before the row can be seen, so no
+     * other author enables, edits or deletes the notice from the list while it is half written.
+     *
+     * @param \stdClass $data The submission, as {@see self::make_storable()} left it.
+     * @return array The notice and its lock, for the caller to release.
+     * @throws \Throwable Whatever stopped it, with nothing stored.
      */
-    private static function write_parts(awareness $awareness, \stdClass $slides, int $enabled): void {
-        self::process_content($awareness);
-        self::process_bgimage($awareness);
-        self::process_slides($awareness, $slides);
+    private static function insert_locked(\stdClass $data): array {
+        global $DB;
 
-        // Last: the write that shows the notice, and the one that stores the text process_content() left on it.
-        $awareness->set('enabled', $enabled);
-        $awareness->update();
+        $lock = false;
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            $awareness = awareness::create_new_notice((object) (['enabled' => 0, 'bgimage' => 0] + (array) $data));
+            $lock = self::lock_notice((int) $awareness->get('id'));
+            if (!$lock) {
+                throw new \moodle_exception('locktimeout');
+            }
+            $transaction->allow_commit();
+        } catch (\Throwable $e) {
+            if ($lock) {
+                $lock->release();
+            }
+            $transaction->rollback($e);
+        }
+
+        return [$awareness, $lock];
     }
 
     /**
@@ -533,143 +523,6 @@ class helper {
     }
 
     /**
-     * Reconcile the carousel's slides with the repeated rows the form submitted.
-     *
-     * Rows are matched to existing slides by their hidden id; a row with an id the notice does not
-     * own becomes a new slide rather than an edit of somebody else's, and a row repeating an id
-     * already listed — this notice's or another's — is refused outright. A row with no image, no
-     * link and no caption is not a slide and is not saved; an existing slide whose row is gone is
-     * deleted with its file. The draft ids are read from the submitted array: the core helper
-     * cannot address a repeated file picker.
-     *
-     * @param awareness $awareness The saved notice.
-     * @param \stdClass $rows The slide rows, as slide_rows() read them.
-     * @throws \invalid_parameter_exception When the rows list a stored slide twice.
-     */
-    public static function process_slides(awareness $awareness, \stdClass $rows): void {
-        // Refused again here, for a caller that built its rows without slide_rows().
-        self::refuse_repeated_slide_ids((array) ($rows->slide_id ?? []));
-
-        $noticeid = (int) $awareness->get('id');
-        $existing = [];
-        foreach (slide::for_notice($noticeid) as $slide) {
-            $existing[(int) $slide->get('id')] = $slide;
-        }
-
-        $captions = (array) ($rows->slide_caption ?? []);
-        $links = (array) ($rows->slide_videourl ?? []);
-        $drafts = (array) ($rows->slide_image ?? []);
-        $ids = (array) ($rows->slide_id ?? []);
-
-        $indexes = array_keys($captions + $links + $drafts);
-        sort($indexes);
-
-        $keep = [];
-        $sortorder = 0;
-        $fs = get_file_storage();
-        $contextid = \context_system::instance()->id;
-        foreach ($indexes as $i) {
-            // The form refuses a caption this would change, but not on the rows a layout other than the carousel hides.
-            $caption = trim(clean_param((string) ($captions[$i] ?? ''), PARAM_TEXT));
-            $link = trim((string) ($links[$i] ?? ''));
-            $draftid = (int) ($drafts[$i] ?? 0);
-            $hasimage = $draftid > 0 && (int) file_get_draft_area_info($draftid)['filecount'] > 0;
-            if ($caption === '' && $link === '' && !$hasimage) {
-                continue;
-            }
-
-            $id = (int) ($ids[$i] ?? 0);
-            $slide = isset($existing[$id]) ? $existing[$id] : new slide(0, (object) ['noticeid' => $noticeid]);
-            $slide->set('sortorder', $sortorder++);
-            $slide->set('videourl', $link === '' ? null : $link);
-            $slide->set('caption', $caption === '' ? null : $caption);
-            if ($slide->get('id') > 0) {
-                $slide->update();
-            } else {
-                $slide->create();
-            }
-            $keep[(int) $slide->get('id')] = true;
-
-            if ($draftid > 0) {
-                file_save_draft_area_files(
-                    $draftid,
-                    $contextid,
-                    'local_awareness',
-                    slide::FILEAREA,
-                    (int) $slide->get('id'),
-                    ['maxfiles' => 1, 'accepted_types' => ['image']]
-                );
-            }
-        }
-
-        foreach ($existing as $id => $slide) {
-            if (!isset($keep[$id])) {
-                $fs->delete_area_files($contextid, 'local_awareness', slide::FILEAREA, $id);
-                $slide->delete();
-            }
-        }
-    }
-
-    /**
-     * Register the links in a notice's content for click tracking.
-     *
-     * Every anchor gets data-linkid and target="_blank"; links the content no longer carries are
-     * deleted with their history.
-     *
-     * @param awareness $notice
-     * @param string $content notice content
-     * @return string The content with its anchors tagged.
-     */
-    private static function update_hyperlinks(awareness $notice, string $content): string {
-        if (trim($content) === '') {
-            return $content;
-        }
-
-        /*
-         * The content is stored as authored; resolving file URLs and running the text filters
-         * belong to render time (see render_content()). Doing either here would bake in absolute
-         * URLs that break when wwwroot changes and freeze a multilang notice into the author's
-         * language for every reader.
-         */
-        $dom = content_links::document($content);
-        // Current links in the notice.
-        $currentlinks = noticelink::get_notice_link_records($notice->get('id'));
-        $newlinks = [];
-
-        foreach ($dom->getElementsByTagName('a') as $node) {
-            $link = content_links::read($node);
-            $link->noticeid = $notice->get('id');
-
-            // Create new or reuse link.
-            $linkpersistent = noticelink::create_new_link($link);
-            $linkid = $linkpersistent->get('id');
-            $newlinks[$linkid] = $linkpersistent;
-
-            // ID to use for link tracking in javascript.
-            $node->setAttribute('data-linkid', $linkid);
-            $node->setAttribute('target', '_blank');
-            // The page opened gets no handle on this one and no referrer, whatever else the author set.
-            $rel = preg_split('/\s+/', strtolower($node->getAttribute('rel')), -1, PREG_SPLIT_NO_EMPTY);
-            $node->setAttribute('rel', implode(' ', array_unique(array_merge($rel, ['noopener', 'noreferrer']))));
-        }
-
-        /*
-         * Clean up links the notice no longer carries, history first: every consumer inner-joins
-         * history to the links table, so orphaned history rows would be invisible to every report
-         * and impossible to clear. purge_notice() deletes the same pair.
-         */
-        $unusedlinks = array_diff_key($currentlinks, $newlinks);
-        if (!empty($unusedlinks)) {
-            linkhistory::delete_link_history(array_keys($unusedlinks));
-            noticelink::delete_links(array_keys($unusedlinks));
-        }
-
-        // New content of the notice (included link ids).
-        $newcontent = $dom->saveHTML();
-        return $newcontent;
-    }
-
-    /**
      * Ask the whole audience again.
      *
      * A no-op save on purpose: update() stamps timemodified, which supersedes every acceptance on
@@ -787,19 +640,44 @@ class helper {
      * human may press Delete, not whether a course can stop existing. So this asks no question and
      * honours no setting except cleanup_deleted_notice, exactly as a manual delete does past its gate.
      *
+     * Each notice goes under its own lock, so that a save in progress cannot store slides and files of a
+     * notice that is gone. One that stays busy is left behind and reported once the others have gone;
+     * it is then a notice whose course does not exist, which readers are not shown and a site manager
+     * can delete.
+     *
      * @param int $courseid The course being deleted.
      * @return int How many notices went.
+     * @throws \moodle_exception When a save of one of them did not end in time; the others went.
      */
     public static function purge_course_notices(int $courseid): int {
         if ($courseid <= 0) {
             return 0;
         }
-        $notices = awareness::get_records(['courseid' => $courseid]);
-        foreach ($notices as $notice) {
-            self::purge_notice($notice);
+        $purged = 0;
+        $busy = [];
+        foreach (awareness::get_records(['courseid' => $courseid]) as $notice) {
+            $noticeid = (int) $notice->get('id');
+            $lock = self::lock_notice($noticeid);
+            if (!$lock) {
+                $busy[] = $noticeid;
+                continue;
+            }
+            try {
+                // Deleted by somebody else, or saved, while this waited.
+                if (awareness::record_exists($noticeid)) {
+                    $notice->read();
+                    self::purge_notice($notice);
+                    $purged++;
+                }
+            } finally {
+                $lock->release();
+            }
+        }
+        if ($busy !== []) {
+            throw new \moodle_exception('locktimeout', '', '', null, 'notices ' . implode(', ', $busy));
         }
 
-        return count($notices);
+        return $purged;
     }
 
     /**
@@ -825,7 +703,11 @@ class helper {
             'objectid' => $noticeid,
             'relateduserid' => $notice->get('usermodified'),
         ];
-        $notice->withdraw();
+        if ($notice->get('enabled')) {
+            // Logged as what it is: a deletion that ends here has switched the notice off and no more.
+            $notice->withdraw();
+            \local_awareness\event\awareness_disabled::create($params)->trigger();
+        }
 
         if (get_config('local_awareness', 'cleanup_deleted_notice')) {
             acknowledgement::delete_notice_acknowledgement($noticeid);
@@ -845,6 +727,8 @@ class helper {
         }
         // The slides' images are keyed by slide id, not notice id, so the slides take their own files.
         slide::delete_for_notice($noticeid);
+        // And the ones a save that did not end had parked: see notice_save.
+        slide::delete_for_notice(-$noticeid);
 
         $notice->delete();
         $event = \local_awareness\event\awareness_deleted::create($params);
@@ -2448,40 +2332,6 @@ class helper {
             'trusttext' => true,
             'class' => 'noticecontent',
         ];
-    }
-
-    /**
-     * Process and save background image from file picker draft area.
-     *
-     * @param awareness $awareness Notice.
-     */
-    public static function process_bgimage(awareness $awareness) {
-        $draftitemid = file_get_submitted_draft_itemid('bgimage');
-        if ($draftitemid) {
-            file_save_draft_area_files(
-                $draftitemid,
-                \context_system::instance()->id,
-                'local_awareness',
-                'bgimage',
-                $awareness->get('id'),
-                ['maxfiles' => 1, 'accepted_types' => ['image']]
-            );
-            // Mark that this notice has a background image.
-            $fs = get_file_storage();
-            $files = $fs->get_area_files(
-                \context_system::instance()->id,
-                'local_awareness',
-                'bgimage',
-                $awareness->get('id'),
-                'id',
-                false
-            );
-            $hasbgimage = !empty($files) ? 1 : 0;
-            if ($awareness->get('bgimage') != $hasbgimage) {
-                $awareness->set('bgimage', $hasbgimage);
-                $awareness->update();
-            }
-        }
     }
 
     /**

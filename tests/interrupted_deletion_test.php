@@ -140,7 +140,8 @@ final class interrupted_deletion_test extends \advanced_testcase {
         $doomed->read();
 
         $sink = $this->redirectEvents();
-        $this->assertTrue(failing_database::stops('delete', $table, fn() => helper::delete_notice($doomed)), 'nothing stopped it');
+        $stopped = failing_database::stops('delete', $table, fn() => helper::delete_notice($doomed));
+        $this->assertTrue($stopped, 'nothing stopped it');
 
         $row = $DB->get_record('local_awareness', ['id' => $id]);
         $this->assertNotFalse($row, 'the notice is gone and what hangs off it is not');
@@ -164,8 +165,28 @@ final class interrupted_deletion_test extends \advanced_testcase {
             static fn(\core\event\base $event): bool => $event instanceof event\awareness_deleted
         ));
         $this->assertCount(1, $deleted);
+        // The first attempt switched it off, and that is logged even though nothing else came of it.
+        $off = array_filter(
+            $sink->get_events(),
+            static fn(\core\event\base $event): bool => $event instanceof event\awareness_disabled
+        );
+        $this->assertCount(1, $off);
         $this->assertSame($id, (int) $deleted[0]->objectid);
         $this->assertSame((int) $author->id, (int) $deleted[0]->relateduserid);
+    }
+
+    /**
+     * A slide an interrupted save had parked goes with its notice.
+     */
+    public function test_a_parked_slide_goes_with_its_notice(): void {
+        global $DB;
+
+        $doomed = $this->seed('Doomed', (int) $this->getDataGenerator()->create_user()->id);
+        (new slide(0, (object) ['noticeid' => -(int) $doomed->get('id'), 'caption' => 'Parked']))->create();
+        $this->assertCount(1, slide::for_notice((int) $doomed->get('id')), 'Control: a parked slide is not one of the notice\'s');
+
+        helper::delete_notice($doomed);
+        $this->assertSame(0, $DB->count_records('local_awareness_slides'));
     }
 
     /**

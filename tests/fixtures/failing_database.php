@@ -17,22 +17,28 @@
 namespace local_awareness;
 
 /**
- * A database for tests that stops at one write to one table, and is the real one for everything else.
+ * A database for tests that stops at one write to one table, or lets another request run right before
+ * it, and is the real one for everything else.
  *
- * Every write of the plugin outside a transaction is a place where a request may end, and one process
- * cannot be ended there otherwise.
+ * Every write of the plugin outside a transaction is a place where a request may end or another one
+ * come in between, and one process cannot do either there otherwise. Inside a transaction only the
+ * first is a true picture: the other request would see what no other connection does.
  *
  * @package    local_awareness
  * @copyright  2026 Anderson Blaine
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class failing_database {
+    /** @var bool Whether the other request has run. */
+    private bool $met = false;
+
     /**
      * Constructor.
      *
      * @param \moodle_database $real The database behind this one.
      * @param string $verb How the names of the methods that fail begin: 'insert', 'delete'.
      * @param string $table The table they fail on.
+     * @param \Closure|null $during What runs before the first of them, which then does not fail.
      */
     public function __construct(
         /** @var \moodle_database The database behind this one. */
@@ -41,7 +47,45 @@ final class failing_database {
         private readonly string $verb,
         /** @var string The table they fail on. */
         private readonly string $table,
+        /** @var \Closure|null What runs before the first of them, which then does not fail. */
+        private ?\Closure $during = null,
     ) {
+    }
+
+    /**
+     * Run a step, and another one right before the first write it makes to a table.
+     *
+     * @param string $verb How the names of the methods begin.
+     * @param string $table The table; empty for a method that takes none.
+     * @param \Closure $during The other step, on the real database.
+     * @param \Closure $step The step.
+     * @return bool True when the step made such a write, and so the other one ran.
+     */
+    public static function meets(string $verb, string $table, \Closure $during, \Closure $step): bool {
+        global $DB;
+
+        $real = $DB;
+        $met = false;
+        $proxy = new self($real, $verb, $table, static function () use ($real, $during, &$met): void {
+            global $DB;
+
+            $proxy = $DB;
+            $DB = $real;
+            try {
+                $met = true;
+                $during();
+            } finally {
+                $DB = $proxy;
+            }
+        });
+        $DB = $proxy;
+        try {
+            $step();
+        } finally {
+            $DB = $real;
+        }
+
+        return $met;
     }
 
     /**
@@ -59,8 +103,12 @@ final class failing_database {
         $DB = new self($real, $verb, $table);
         try {
             $step();
-        } catch (\dml_write_exception $e) {
-            return $e->error === 'stopped by the test';
+        } catch (\moodle_exception $e) {
+            // Core's file storage reports the failed insert of a file as an exception of its own.
+            if (!str_contains($e->getMessage() . $e->debuginfo, 'stopped by the test')) {
+                throw $e;
+            }
+            return true;
         } finally {
             $DB = $real;
         }
@@ -76,8 +124,15 @@ final class failing_database {
      * @return mixed What the database answers.
      */
     public function __call(string $name, array $arguments): mixed {
-        if (str_starts_with($name, $this->verb) && ($arguments[0] ?? null) === $this->table) {
-            throw new \dml_write_exception('stopped by the test');
+        if (str_starts_with($name, $this->verb) && ($arguments[0] ?? '') === $this->table) {
+            if ($this->met) {
+                return $this->real->$name(...$arguments);
+            }
+            if ($this->during === null) {
+                throw new \dml_write_exception('stopped by the test');
+            }
+            $this->met = true;
+            ($this->during)();
         }
 
         return $this->real->$name(...$arguments);

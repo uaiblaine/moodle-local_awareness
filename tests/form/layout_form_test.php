@@ -414,9 +414,8 @@ final class layout_form_test extends \advanced_testcase {
         $this->assertArrayNotHasKey('slide_caption[1]', $errors, 'a hidden row stops the save');
 
         // The hidden row is stored clean, as before, rather than ending the save with an exception.
-        $notice = new awareness(0, (object) ['title' => 'Policy update', 'content' => '<p>Read it.</p>']);
-        $notice->create();
-        helper::process_slides($notice, helper::slide_rows((object) $payload));
+        helper::create_new_notice((object) (['title' => 'Hidden captions', 'content' => '<p>Read it.</p>'] + $payload));
+        $notice = awareness::get_record(['title' => 'Hidden captions']);
         $captions = array_map(fn(slide $slide): string => $slide->get('caption'), slide::for_notice((int) $notice->get('id')));
         $this->assertSame(['Rooms with < 5 places', 'Rooms with'], $captions);
     }
@@ -615,9 +614,7 @@ final class layout_form_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $fits = str_pad('https://example.com/', 1333, 'a');
-        $check = fn(string $html, int $draftid = 0): ?string => $this->validate($this->form(), [
-            'content' => ['text' => $html, 'format' => FORMAT_HTML, 'itemid' => $draftid],
-        ])['content'] ?? null;
+        $check = fn(string $html): ?string => $this->submit_content($html, file_get_unused_draft_itemid());
 
         $said = $check('<p><a href="' . $fits . '">' . str_repeat('é', 1333) . '</a></p>');
         $this->assertNull($said, 'a link that fits was refused');
@@ -631,14 +628,83 @@ final class layout_form_test extends \advanced_testcase {
         );
         $said = (string) $check('<p><a href="https://example.com/">' . str_repeat('é', 1334) . '</a></p>');
         $this->assertStringContainsString('1334', $said, 'the words of the link are not measured');
+    }
 
-        // A link to an attached file is measured as it is stored, not as the editor's longer draft address.
+    /**
+     * What the form says of a text, posted and judged as the page does it.
+     *
+     * Core hands extra_validation() the text alone, without the draft area posted beside it.
+     *
+     * @param string $html The text.
+     * @param int $draftid Its draft area.
+     * @return string|null The error on the text; null when the form takes the submission.
+     */
+    private function submit_content(string $html, int $draftid): ?string {
+        global $PAGE;
+
+        $PAGE->set_url('/local/awareness/editnotice.php');
+        notice_form::mock_submit([
+            'title' => 'Policy update',
+            'content' => ['text' => $html, 'format' => FORMAT_HTML, 'itemid' => $draftid],
+            'template' => 'classic',
+            'positiongroup' => ['position' => 'center'],
+            'position' => 'center',
+            'perpetual' => 1,
+            'reqcourse' => 0,
+        ]);
+        // As a request has it: the draft area is read from there.
+        $_REQUEST = $_POST;
+        $form = $this->form();
+        $valid = $form->is_validated();
+        $mform = (new \ReflectionProperty(\moodleform::class, '_form'))->getValue($form);
+        $_POST = [];
+        $_REQUEST = [];
+        $error = $mform->getElementError('content') ?: null;
+        $this->assertSame($error === null, $valid, json_encode(array_map('strval', $mform->_errors)));
+
+        return $error;
+    }
+
+    /**
+     * A link to an attached file is measured as it is stored, not as the editor's longer draft address.
+     */
+    public function test_a_link_to_an_attached_file_is_measured_as_it_is_stored(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
         $draftid = file_get_unused_draft_itemid();
-        $prefix = \moodle_url::make_draftfile_url($draftid, '/', '')->out(false);
-        $file = str_repeat('b', 1333 - strlen('@@PLUGINFILE@@/'));
-        $this->assertGreaterThan(1333, strlen($prefix . $file), 'the draft address is not the longer one, so this proves nothing');
-        $this->assertNull($check('<a href="' . $prefix . $file . '">File</a>', $draftid));
-        $this->assertNotNull($check('<a href="' . $prefix . $file . 'b">File</a>', $draftid));
+        $other = $this->draft_with_image();
+        $stored = strlen('@@PLUGINFILE@@/');
+        $address = static fn(int $area, string $file): string => \moodle_url::make_draftfile_url(
+            $area,
+            '/',
+            ''
+        )->out(false) . $file;
+
+        $file = str_repeat('b', 1333 - $stored);
+        $this->assertGreaterThan(1333, strlen($address($draftid, $file)), 'Control: the draft address is the longer one.');
+        $this->assertNull($this->submit_content('<a href="' . $address($draftid, $file) . '">File</a>', $draftid));
+        $this->assertNotNull($this->submit_content('<a href="' . $address($draftid, $file) . 'b">File</a>', $draftid));
+
+        // Nor as the address of another editor's draft area, from where a picture was pasted.
+        $query = '&amp;' . str_repeat('b', 1333 - $stored - strlen('slide.png&'));
+        $this->assertNull($this->submit_content('<a href="' . $address($other, 'slide.png') . $query . '">File</a>', $draftid));
+        $this->assertNotNull($this->submit_content('<a href="' . $address($other, 'slide.png') . $query . 'b">File</a>', $draftid));
+    }
+
+    /**
+     * A picture pasted from an editor whose draft area is gone is an error on the text, not the end of the page.
+     */
+    public function test_a_pasted_picture_that_is_gone_is_said_on_the_text(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $draftid = file_get_unused_draft_itemid();
+        $other = $this->draft_with_image();
+        $html = '<p>Read it. <img src="' . \moodle_url::make_draftfile_url($other, '/', 'slide.png')->out(false) . '" alt=""></p>';
+        $this->assertNull($this->submit_content($html, $draftid), 'Control: a picture that is there is copied.');
+
+        file_clear_draft_area($other);
+        $said = $this->submit_content($html, file_get_unused_draft_itemid());
+        $this->assertSame(get_string('notice:content:pastedgone', 'local_awareness'), $said);
     }
 
     /**

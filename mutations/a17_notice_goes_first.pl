@@ -1,1 +1,1 @@
-s/(        )\$notice->withdraw\(\);\n(.*?)        \$notice->delete\(\);\n/${1}\$notice->withdraw();\n        \$notice->delete();\n$2/s
+s/(        \$fs = get_file_storage\(\);\n        foreach \(\['content', 'bgimage'\] as \$filearea\) \{.*?)        \$notice->delete\(\);\n/        \$notice->delete();\n$1/s

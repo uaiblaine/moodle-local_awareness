@@ -172,7 +172,7 @@ Behat site fails every scenario on the same core locator and looks like your bug
 - **The form refuses a title or a slide caption `PARAM_TEXT` would change, instead of cleaning it**
   (`notice_form::text_problem()`): a "<" joined to the next character reads as a tag there and in
   `format_string()`, so the text would lose its end without a word. Both fields are therefore
-  `PARAM_RAW_TRIMMED` in the form, and `helper::process_slides()` cleans the captions of rows a layout
+  `PARAM_RAW_TRIMMED` in the form, and `local\notice_save` cleans the captions of rows a layout
   hides, which the form does not judge.
 
 - **The hook callback runs on essentially every page**, so its `catch` is
@@ -262,17 +262,27 @@ Behat site fails every scenario on the same core locator and looks like your bug
   `refresh()` is never called with it held: a lock is not taken twice by one request.
   `notice_writes_lock_test` pins the first, `notice_external_test` the second.
 
-- **A save shows the notice with its last write.** The row goes in switched off, with its text already
-  naming `@@PLUGINFILE@@`, then come the files, the links and the slides, then `enabled`
-  (`helper::hold_back()`, `helper::write_parts()`). No transaction covers them, so a save that dies
-  half way leaves a draft. A new part of a notice is written inside `write_parts()`, before its last
-  two lines; `half_saved_notice_test` pins it. A deletion runs the other way (`helper::purge_notice()`):
-  the notice is withdrawn first and its row goes last, because everything else is found through it
-  (`interrupted_deletion_test`).
+- **A notice is whole at every moment of its save** (`local\notice_save`): files under new paths and new
+  slides are added first, the slides parked under the NEGATIVE of the notice's id; then links, slides and
+  the row change in one transaction, with no file in it; then what only the old notice used is removed.
+  An update never switches the notice off: another author's editor would show "No" and save it, and a
+  reader's answer would be refused. A slide whose picture changes is a new slide, because the picture is
+  filed under its id. A file whose path stays (a picture uploaded again under its name, the background
+  image) is replaced right after the rows, in place; that is the one moment that mixes the two. A
+  creation is inserted switched off and with its lock already held. A new part of a notice is placed in
+  one of the three steps. `notice_save_test` stops a save at each write and lets a reader, another
+  editor and a course deletion in between.
+
+- **A deletion runs the other way** (`helper::purge_notice()`): the notice is withdrawn first, which is
+  logged as a disable, and its row goes last, because everything else is found through it
+  (`interrupted_deletion_test`). A course deletion takes each notice's lock and reports the ones that
+  stayed busy, after the others went.
 
 - **`core\persistent` never checks a length**, so a text longer than its column is a database error in
   the middle of a save. `local\text_limit` reads the limits from the columns; the form asks it for the
-  message and `hold_back()` asks it before the first write. A new char column of the notice is judged
+  message and `helper::make_storable()` asks it before the first write, both on the text as it is
+  stored: core's persistent form hands `extra_validation()` the content without its draft area, which is
+  read from the request. A new char column of the notice is judged
   by both without a change; one of another table is not, and is added to both.
 
 - **The cached list of live notices is dropped by whoever read it while a notice was being written.**
@@ -441,7 +451,7 @@ Behat site fails every scenario on the same core locator and looks like your bug
 
 - **Slides are rows, read before `sanitise_data()` runs.** `helper::sanitise_data()` keeps only the
   notice's own columns, so the repeated `slide_*` arrays are lifted out first by `slide_rows()` and
-  saved after by `process_slides()`, keyed by the hidden `slide_id`. A repeated file picker's draft id
+  saved by `local\notice_save`, keyed by the hidden `slide_id`. A repeated file picker's draft id
   is read from `$data->slide_image[$i]`, never through `file_get_submitted_draft_itemid()`, which
   cannot address a repeated element and returns false with a developer warning. A slide's image is
   keyed by the **slide** id in filearea `slidemedia`; `lib.php` resolves the slide to its notice
@@ -668,7 +678,7 @@ Behat site fails every scenario on the same core locator and looks like your bug
   footer out of the last section's collapsible container.
   `notice_form_test::test_the_buttons_come_after_every_field` pins it.
 
-- **The reader's dialogue tracks `a[data-linkid]` only.** `helper::update_hyperlinks()` tags the
+- **The reader's dialogue tracks `a[data-linkid]` only.** `local\notice_save` tags the
   anchors of the stored content at save time; anchors made at render time (a media fallback link,
   filter output) carry no id, and `local_awareness_tracklink` refuses a click without one, which
   showed the reader an error. Repeat clicks are not throttled: each click is one row of the link

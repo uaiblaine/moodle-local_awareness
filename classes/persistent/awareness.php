@@ -405,7 +405,7 @@ class awareness extends persistent {
      *
      * The stamp goes in first; get_enabled_notices() says why.
      */
-    protected function purge_caches() {
+    public static function purge_caches(): void {
         $cache = self::get_enabled_notices_cache();
         $cache->set('stamp', random_string(20));
         $cache->delete('records');
@@ -456,7 +456,7 @@ class awareness extends persistent {
         global $DB;
 
         $DB->set_field(self::TABLE, 'enabled', 0, ['id' => $this->get('id')]);
-        $this->purge_caches();
+        self::purge_caches();
     }
 
     /**
