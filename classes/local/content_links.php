@@ -25,27 +25,6 @@ namespace local_awareness\local;
  */
 final class content_links {
     /**
-     * The text as a document.
-     *
-     * @param string $content The notice's text; not empty, which the parser refuses.
-     * @return \DOMDocument
-     */
-    public static function document(string $content): \DOMDocument {
-        $dom = new \DOMDocument();
-        $encoded = mb_encode_numericentity($content, [0x80, 0x10FFFF, 0, ~0], 'UTF-8');
-        // Restored below rather than left on: this runs inside a page request, and switching
-        // internal error handling on globally silences XML warnings for everything after it.
-        $libxmlprevious = libxml_use_internal_errors(true);
-        // NOIMPLIED + NODEFDTD keep this a fragment: without them saveHTML() returns a whole
-        // document, and the notice body ends up nested inside another <html> when it renders.
-        $dom->loadHTML($encoded, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
-        libxml_clear_errors();
-        libxml_use_internal_errors($libxmlprevious);
-
-        return $dom;
-    }
-
-    /**
      * What is stored of one link: its words and where it goes.
      *
      * @param \DOMElement $anchor An anchor of the document.
@@ -69,6 +48,6 @@ final class content_links {
             return [];
         }
 
-        return array_map(self::read(...), iterator_to_array(self::document($content)->getElementsByTagName('a'), false));
+        return array_map(self::read(...), iterator_to_array(html_fragment::parse($content)->getElementsByTagName('a'), false));
     }
 }
