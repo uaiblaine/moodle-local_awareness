@@ -17,6 +17,7 @@
 namespace local_awareness\persistent;
 
 use core\persistent;
+use local_awareness\local\content_links;
 
 /**
  * A tracked hyperlink in a notice's content: its destination and anchor text.
@@ -104,13 +105,19 @@ class noticelink extends persistent {
          * A link is identified by its destination, not its label, so editing the anchor text keeps
          * the id and the click history recorded against it. Two anchors in one notice pointing at
          * the same URL therefore share one tracked link, and their clicks are counted together.
+         *
+         * Compared here and not by the database: the text spells an address its own way once it has been
+         * saved, and MariaDB takes "/Policy" for "/policy".
          */
-        $linkpersistent = self::get_record([
-            'noticeid' => $data->noticeid,
-            'link' => $data->link,
-        ]);
+        $linkpersistent = null;
+        foreach (self::get_records(['noticeid' => $data->noticeid], 'id') as $candidate) {
+            if (content_links::same_address($candidate->get('link'), $data->link)) {
+                $linkpersistent = $candidate;
+                break;
+            }
+        }
 
-        if (empty($linkpersistent)) {
+        if ($linkpersistent === null) {
             $persistent = new noticelink(0, $data);
             return $persistent->create();
         }
