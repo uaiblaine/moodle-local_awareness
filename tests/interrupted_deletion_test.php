@@ -138,6 +138,12 @@ final class interrupted_deletion_test extends \advanced_testcase {
         $id = (int) $doomed->get('id');
         $DB->set_field('local_awareness', 'usermodified', $author->id, ['id' => $id]);
         $doomed->read();
+        $live = static fn(): array => array_values(array_map(
+            static fn(awareness $notice): string => $notice->get('title'),
+            awareness::get_enabled_notices()
+        ));
+        // Control, and what readers are shown is cached from here on.
+        $this->assertSame(['Kept', 'Doomed'], $live());
 
         $sink = $this->redirectEvents();
         $stopped = failing_database::stops('delete', $table, fn() => helper::delete_notice($doomed));
@@ -146,8 +152,7 @@ final class interrupted_deletion_test extends \advanced_testcase {
         $row = $DB->get_record('local_awareness', ['id' => $id]);
         $this->assertNotFalse($row, 'the notice is gone and what hangs off it is not');
         $this->assertSame('0', (string) $row->enabled, 'readers are shown a notice that is half deleted');
-        $live = array_map(static fn(awareness $notice): string => $notice->get('title'), awareness::get_enabled_notices());
-        $this->assertSame(['Kept'], array_values($live));
+        $this->assertSame(['Kept'], $live(), 'readers are still shown the notice from the cache');
 
         // What is left of the reader's rows is still theirs to ask for.
         if ($table === 'local_awareness_ack') {
