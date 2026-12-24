@@ -71,7 +71,11 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
             // The layouts whose author-set width and height apply: every layout neither compact nor fullscreen.
             SIZED: ['classic', 'hero', 'video', 'carousel', 'split'],
             // The layouts that paint the image in the band rather than as a cover. Mirrors awareness::BAND.
-            BAND: ['hero', 'split', 'image']
+            BAND: ['hero', 'split', 'image'],
+            // The layouts styles.css draws over their picture, header included: without it they come apart.
+            PICTURED: ['hero', 'image'],
+            // What those wear instead, as the editor's preview service answers for the image layout.
+            PLAIN: 'classic'
         };
 
         /**
@@ -407,7 +411,7 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
         };
 
         /**
-         * The layout the dialogue currently wears.
+         * The layout the dialogue currently wears, which is not the notice's when its picture is missing.
          *
          * @returns {String|undefined}
          */
@@ -464,6 +468,20 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
         };
 
         /**
+         * Give up a layout drawn over its picture, because there is no picture.
+         *
+         * The dialogue wears the plain layout instead, so the title, the text and the buttons are all
+         * in the flow and in sight. Decided by what is there to be drawn, never by the layout's name:
+         * only the image layout is refused by the form without a picture, and a stored one can be gone.
+         */
+        ModalNotice.prototype.losePicture = function() {
+            var media = this.getModal().find(SELECTORS.MEDIA);
+            media.prop('hidden', true);
+            media.find(SELECTORS.BAND).empty().css('background-image', '');
+            this.setTemplate(APPEARANCE.PLAIN);
+        };
+
+        /**
          * Fill the media band with what the layout draws, or hide it.
          *
          * The hero's image is a band rather than a cover; the video and the slides arrive already
@@ -471,6 +489,10 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
          * core/templates, whose replaceNodeContents() announces the new nodes to the filters -
          * that announcement is what makes the video.js loader, already on every page, initialise
          * a player it did not render. It is deliberately not announced a second time here.
+         *
+         * A layout of APPEARANCE.PICTURED is given up when its picture is missing or does not load. The
+         * loading is not waited for: the band shows in the site's colour meanwhile, and the entrance
+         * would otherwise play late over a dialogue already on screen.
          *
          * @param {Object} notice The payload of one notice, as get_notices returns it.
          * @returns {Promise} Resolved once the band is filled.
@@ -482,6 +504,15 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
             var carousel = media.find(SELECTORS.CAROUSEL);
             var pending = [];
             var shown = false;
+            var modal = this;
+            // The queue reuses the dialogue, so a picture that fails late may belong to an earlier notice.
+            var turn = (this.mediaturn || 0) + 1;
+            this.mediaturn = turn;
+            var lost = function() {
+                if (modal.mediaturn === turn) {
+                    modal.losePicture();
+                }
+            };
 
             stopMedia(media[0]);
             video.empty();
@@ -499,6 +530,12 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
             if (notice.template === 'split') {
                 shown = true;
             }
+            // A background that fails says nothing, so the hero's is loaded beside it to hear of it.
+            if (notice.template === 'hero' && notice.bgimageurl) {
+                var probe = new Image();
+                probe.addEventListener('error', lost);
+                probe.src = notice.bgimageurl;
+            }
 
             if (notice.template === 'image' && notice.bgimageurl) {
                 shown = true;
@@ -507,6 +544,7 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
                     alt: textOf(notice.title)
                 }).then(function(html, js) {
                     Templates.replaceNodeContents(band, html, js);
+                    band.find('img').on('error', lost);
                     return null;
                 }));
             }
@@ -561,6 +599,9 @@ define(['jquery', 'core/modal', 'core/key_codes', 'core/templates', 'core/str', 
             }
 
             media.prop('hidden', !shown);
+            if (APPEARANCE.PICTURED.indexOf(notice.template) !== -1 && !notice.bgimageurl) {
+                lost();
+            }
 
             return $.when.apply($, pending);
         };

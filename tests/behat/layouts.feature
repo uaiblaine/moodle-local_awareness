@@ -59,6 +59,27 @@ Feature: A notice arrives in the layout, the position and the entrance its autho
     And ".local-awareness-notice.local-awareness-tpl-image" "css_element" should not exist
 
   @javascript
+  Scenario Outline: A layout drawn on its picture is the classic one when the picture is not there
+    Given the following site notices exist
+      | title   | content            | template   | bgimage   | brokenimage |
+      | Welcome | the term has begun  | <template> | <bgimage> | <broken>    |
+    When I log in as "bilbo"
+    And I am on site homepage
+    Then ".local-awareness-notice.local-awareness-tpl-<worn>" "css_element" should exist
+    And I should see "the term has begun"
+    And I click on "<exit>" "button"
+    And I should see "You are logged in as Bilbo Baggins"
+
+    # The first row is the control: with its picture there, the hero stays the hero.
+    Examples:
+      | template | bgimage    | broken | worn    | exit                      |
+      | hero     | poster.png | 0      | hero    | awareness-closebtn-footer |
+      | hero     |            | 0      | classic | awareness-closebtn-footer |
+      | hero     | poster.png | 1      | classic | awareness-closebtn-footer |
+      | image    |            | 0      | classic | awareness-closebtn-footer |
+      | image    | poster.png | 1      | classic | awareness-closebtn-footer |
+
+  @javascript
   Scenario: A banner is a strip against the edge it was given
     Given the following site notices exist
       | title  | content            | template | position |

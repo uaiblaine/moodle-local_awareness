@@ -430,7 +430,7 @@ $string['notice:template:video:desc'] = 'A player built from the video link, in 
 $string['notice:template_help'] = 'The shape of the dialogue the reader sees. Whatever the shape, it dims the page behind it and keeps the keyboard inside it.
 
 - **Classic**: a header, the content and a footer.
-- **Hero image**: the uploaded image as a band across the top, with the title over it.
+- **Hero image**: the uploaded image as a band across the top, with the title over it. Without an image, it looks like **Classic**.
 - **Split**: the uploaded image as a panel beside the text. Without an image, the panel takes the site\'s colour.
 - **Minimal**: a narrow box with the title, the text and the buttons. It cannot be "Must acknowledge".
 - **Full screen**: covers the whole window. It has no position.
