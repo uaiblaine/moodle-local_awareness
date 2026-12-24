@@ -119,16 +119,23 @@ final class upgrade_test extends \advanced_testcase {
         $dbman = $DB->get_manager();
         $table = new \xmldb_table('local_awareness_hlinks_his');
         $index = new \xmldb_index('timecreated_ix', XMLDB_INDEX_NOTUNIQUE, ['timecreated']);
-        if ($dbman->index_exists($table, $index)) {
-            $dbman->drop_index($table, $index);
-        }
-        $this->assertFalse($dbman->index_exists($table, $index), 'Control: a site from before the step has no such index.');
+        try {
+            if ($dbman->index_exists($table, $index)) {
+                $dbman->drop_index($table, $index);
+            }
+            $this->assertFalse($dbman->index_exists($table, $index), 'Control: a site from before the step has no such index.');
 
-        // Twice, as on a site whose upgrade stopped after the index and before its savepoint.
-        for ($run = 1; $run <= 2; $run++) {
-            set_config('version', 2026100511, 'local_awareness');
-            $this->assertTrue(xmldb_local_awareness_upgrade(2026100511));
-            $this->assertTrue($dbman->index_exists($table, $index));
+            // Twice, as on a site whose upgrade stopped after the index and before its savepoint.
+            for ($run = 1; $run <= 2; $run++) {
+                set_config('version', 2026100511, 'local_awareness');
+                $this->assertTrue(xmldb_local_awareness_upgrade(2026100511));
+                $this->assertTrue($dbman->index_exists($table, $index));
+            }
+        } finally {
+            // MariaDB does not roll a dropped index back with the test, and the tests after a failure here would miss it.
+            if (!$dbman->index_exists($table, $index)) {
+                $dbman->add_index($table, $index);
+            }
         }
     }
 
