@@ -2512,7 +2512,8 @@ class helper {
      * A builder over stored rows rather than a parser over the content: each slide already says
      * what it is. Image slides carry a pluginfile URL keyed by the slide id; video slides carry
      * the player the multimedia filter built; the caption takes its plain spelling
-     * ({@see plaintext}) because the template's double stash escapes it once.
+     * ({@see plaintext}) because the template's double stash escapes it once. A slide left with
+     * nothing to show, its picture gone and no caption, is not one: the preview counts them alike.
      *
      * @param awareness $notice The notice.
      * @return array[] Each entry has type (image|video|text), html and caption.
@@ -2537,6 +2538,9 @@ class helper {
                 $html = self::render_image_slide($url->out(false), $caption);
             } else if ($type === slide::MEDIA_VIDEO) {
                 $html = self::render_media_link((string) $slide->get('videourl'));
+            }
+            if ($html === '' && $caption === '') {
+                continue;
             }
             $slides[] = ['type' => $type, 'html' => $html, 'caption' => $caption];
         }

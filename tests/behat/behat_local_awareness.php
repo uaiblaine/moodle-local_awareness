@@ -84,7 +84,12 @@ class behat_local_awareness extends behat_base {
             }
             $noticeinfo['outsideclick'] = $noticeinfo['outsideclick'] ?? 1;
 
-            // An image column names a placeholder file for the notice's picture, keyed by the notice id.
+            /*
+             * An image column names a placeholder file for the notice's picture, keyed by the notice id;
+             * a brokenimage column of 1 writes one no browser can draw.
+             */
+            $broken = !empty($noticeinfo['brokenimage']);
+            unset($noticeinfo['brokenimage']);
             $image = $noticeinfo['bgimage'] ?? '';
             $noticeinfo['bgimage'] = $image !== '' ? 1 : 0;
             $noticeid = $DB->insert_record('local_awareness', $noticeinfo);
@@ -96,7 +101,7 @@ class behat_local_awareness extends behat_base {
                     'itemid' => $noticeid,
                     'filepath' => '/',
                     'filename' => $image,
-                ], base64_decode(
+                ], $broken ? 'not really an image' : base64_decode(
                     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
                 ));
             }

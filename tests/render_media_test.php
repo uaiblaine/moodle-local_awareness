@@ -122,6 +122,39 @@ final class render_media_test extends \advanced_testcase {
     }
 
     /**
+     * A slide whose picture is gone keeps its caption, and one left with nothing to show is not a slide.
+     *
+     * The preview never counted such a row; the reader got a blank slide with the arrows over the dots.
+     */
+    public function test_a_slide_with_nothing_to_show_is_left_out(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $notice = new awareness(0, (object) ['title' => 'News', 'content' => '<p>News.</p>', 'template' => 'carousel']);
+        $notice->create();
+        $generator = $this->getDataGenerator()->get_plugin_generator('local_awareness');
+        $ids = [];
+        foreach ([null, 'The new lab'] as $sortorder => $caption) {
+            $slide = $generator->create_slide([
+                'noticeid' => $notice->get('id'), 'sortorder' => $sortorder, 'caption' => $caption, 'image' => 'lab.png',
+            ]);
+            $ids[] = $slide->get('id');
+        }
+        $this->assertSame(['image', 'image'], array_column(helper::render_slides($notice), 'type'));
+
+        foreach ($ids as $id) {
+            get_file_storage()->delete_area_files(
+                \context_system::instance()->id,
+                'local_awareness',
+                slide::FILEAREA,
+                $id
+            );
+        }
+
+        $this->assertSame([['type' => 'text', 'html' => '', 'caption' => 'The new lab']], helper::render_slides($notice));
+    }
+
+    /**
      * A link that is no URL renders nothing, wherever it came from.
      *
      * A stored link is a URL already; the editor's preview passes on what the author typed. The

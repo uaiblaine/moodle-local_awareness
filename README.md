@@ -122,7 +122,8 @@ When creating or editing a notice, you can configure:
 - Layout: classic, hero image, split, minimal, full screen, card, banner, image, video or carousel,
   with the position on the screen, the entrance animation, an image, a video link or slides where the
   layout uses them, and a width and height for the layouts that take them. The dialogue is never
-  wider than the reader's screen, and on a phone the width is not used.
+  wider than the reader's screen, and on a phone the width is not used. The hero image and image
+  layouts are shown as classic when their image is missing or does not load.
 - Start/end window, which must be in order, or perpetual mode.
 - Reset interval.
 - Insistence: informational, blocking, or must-acknowledge. Some layouts accept only the lower levels.
