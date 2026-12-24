@@ -20,6 +20,8 @@ use local_awareness\helper;
 use local_awareness\local\author_scope;
 use local_awareness\local\editor_state;
 use local_awareness\local\group_scope;
+use local_awareness\local\notice_save;
+use local_awareness\local\text_limit;
 use local_awareness\local\unoffered_values;
 use local_awareness\output\audience_panel;
 use local_awareness\persistent\awareness;
@@ -60,7 +62,8 @@ class notice_form extends \core\form\persistent {
         // The layout picker's group names, and the repeated slide rows: none is a column.
         'templategroup', 'positiongroup', 'position_note', 'slide_media',
         'slide_no', 'slide_image', 'slide_videourl', 'slide_caption',
-        'slide_id', 'slide_repeats', 'slide_add', 'slide_delete', 'slide_delete-hidden', 'slide_moveup', 'slide_movedown',
+        'slide_id', 'slide_removed',
+        'slide_repeats', 'slide_add', 'slide_delete', 'slide_delete-hidden', 'slide_moveup', 'slide_movedown',
         // The insistence and perpetual fields stand for stored columns: helper::sanitise_data() maps insistence to
         // reqack and outsideclick, and editnotice.php maps perpetual to timestart and timeend. Neither is a
         // property, so from_record() would drop them anyway; listing them records that they are form-only.
@@ -368,7 +371,7 @@ class notice_form extends \core\form\persistent {
             'html',
             $OUTPUT->render_from_template(
                 'local_awareness/editor/audience_panel',
-                (new audience_panel($persistent))->export_for_template($OUTPUT)
+                (new audience_panel($persistent, $scope))->export_for_template($OUTPUT)
             )
         );
 
@@ -877,6 +880,7 @@ class notice_form extends \core\form\persistent {
         if ($problem !== null) {
             $extra['title'] = $problem;
         }
+        $extra += $this->validate_lengths($data);
 
         return $extra + $this->validate_window($data) + $this->validate_layout($data);
     }
@@ -893,6 +897,34 @@ class notice_form extends \core\form\persistent {
      */
     private static function text_problem(string $text): ?string {
         return clean_param($text, PARAM_TEXT) === $text ? null : get_string('notice:text:tag', 'local_awareness');
+    }
+
+    /**
+     * Refuse a text its column cannot hold, and a link in the notice's text that could not be stored.
+     *
+     * The slides' links are judged with the slides, and the video's where the layout shows one.
+     *
+     * @param \stdClass $data The submitted data.
+     * @return array Element name => message.
+     */
+    private function validate_lengths(\stdClass $data): array {
+        $texts = (array) $data;
+        unset($texts['content'], $texts['videourl']);
+        $extra = text_limit::problems(awareness::TABLE, $texts);
+
+        // As the save stores it: the editor's address of an attached file is longer than the one kept.
+        $content = is_array($data->content ?? null) ? ($data->content['text'] ?? '') : ($data->content ?? '');
+        try {
+            $problem = text_limit::link_problem(notice_save::stored_text((string) $content));
+        } catch (\file_exception $e) {
+            // Core copies a file pasted from another editor only while it is there, and only from outside a folder.
+            $problem = get_string('notice:content:pastedgone', 'local_awareness');
+        }
+        if ($problem !== null) {
+            $extra['content'] = $problem;
+        }
+
+        return $extra;
     }
 
     /**
@@ -988,14 +1020,13 @@ class notice_form extends \core\form\persistent {
             }
         }
         if (awareness::requires_bgimage($template)) {
-            $draftid = (int) ($data->bgimage ?? 0);
-            if ($draftid <= 0 || (int) file_get_draft_area_info($draftid)['filecount'] === 0) {
+            if (notice_save::accepted_files('bgimage', (int) ($data->bgimage ?? 0)) === []) {
                 $extra['bgimage'] = get_string('notice:bgimage:required', 'local_awareness');
             }
         }
 
         if (awareness::uses_video($template)) {
-            $problem = self::video_link_problem((string) ($data->videourl ?? ''), true);
+            $problem = self::video_link_problem((string) ($data->videourl ?? ''), true, awareness::TABLE);
             if ($problem !== null) {
                 $extra['videourl'] = $problem;
             }
@@ -1016,9 +1047,10 @@ class notice_form extends \core\form\persistent {
      *
      * @param string $url The submitted link, trimmed here.
      * @param bool $required Whether an empty link is itself a problem.
+     * @param string $table The table whose videourl column it goes to.
      * @return string|null The message to show, or null.
      */
-    private static function video_link_problem(string $url, bool $required): ?string {
+    private static function video_link_problem(string $url, bool $required, string $table): ?string {
         $url = trim($url);
         if ($url === '') {
             return $required ? get_string('notice:videourl:required', 'local_awareness') : null;
@@ -1027,7 +1059,7 @@ class notice_form extends \core\form\persistent {
             return get_string('notice:videourl:invalid', 'local_awareness');
         }
 
-        return null;
+        return text_limit::problem($table, 'videourl', $url);
     }
 
     /**
@@ -1087,10 +1119,10 @@ class notice_form extends \core\form\persistent {
             $shows = $media[$i] ?? null;
             $link = $shows === slide::MEDIA_IMAGE ? '' : trim((string) ($links[$i] ?? ''));
             $draftid = $shows === slide::MEDIA_VIDEO ? 0 : (int) ($drafts[$i] ?? 0);
-            $hasimage = $draftid > 0 && (int) file_get_draft_area_info($draftid)['filecount'] > 0;
+            $hasimage = notice_save::accepted_files(slide::FILEAREA, $draftid) !== [];
 
             if ($link !== '') {
-                $problem = self::video_link_problem($link, false);
+                $problem = self::video_link_problem($link, false, slide::TABLE);
                 if ($problem !== null) {
                     $extra["slide_videourl[{$i}]"] = $problem;
                 } else if ($hasimage) {
@@ -1191,7 +1223,12 @@ class notice_form extends \core\form\persistent {
         $hide = ['hideif' => ['template', 'neq', 'carousel']];
         $options = [
             'slide_no' => $hide,
-            'slide_media' => ['type' => PARAM_ALPHA, 'default' => slide::MEDIA_IMAGE] + $hide,
+            /*
+             * No default of its own: core keeps one under the literal name of each row and reads it before
+             * the stored value, which get_default_data() gives as an array. A video would open as an image,
+             * and a save would then take its link away. The image is the first option, so an empty row has it.
+             */
+            'slide_media' => ['type' => PARAM_ALPHA] + $hide,
             'slide_image' => $hide,
             'slide_videourl' => ['type' => PARAM_URL] + $hide,
             // As typed, like the title; validate_slides() judges it.
@@ -1214,6 +1251,7 @@ class notice_form extends \core\form\persistent {
             true,
             'slide_delete'
         );
+        $this->carry_removed_slides($mform, $repeats);
 
         /*
          * The rows on screen, in the order they are shown. Asked of the form rather than worked
@@ -1249,12 +1287,37 @@ class notice_form extends \core\form\persistent {
     }
 
     /**
+     * Keep the id of every slide whose row was removed, for the save to know what the author took out.
+     *
+     * Core drops the whole row after a press on Delete, its hidden id included. Under the carousel the save
+     * sees the slide is not among the rows; a layout that hides the rows posts none, and there only these
+     * ids tell a slide taken out from one the author could not see. Not hidden by the layout, therefore.
+     *
+     * @param \MoodleQuickForm $mform The form.
+     * @param int $repeats How many rows the form has, removed ones included.
+     * @return void
+     */
+    private function carry_removed_slides(\MoodleQuickForm $mform, int $repeats): void {
+        for ($i = 0; $i < $repeats; $i++) {
+            $removed = $this->optional_param("slide_delete[{$i}]", '', PARAM_RAW)
+                || $this->optional_param("slide_delete-hidden[{$i}]", '', PARAM_RAW);
+            // The press posts the row's own id; every later post, the one kept here.
+            $id = $this->optional_param("slide_removed[{$i}]", 0, PARAM_INT)
+                ?: $this->optional_param("slide_id[{$i}]", 0, PARAM_INT);
+            if ($removed && $id > 0) {
+                $mform->addElement('hidden', "slide_removed[{$i}]", $id);
+                $mform->setType("slide_removed[{$i}]", PARAM_INT);
+            }
+        }
+    }
+
+    /**
      * Honour a Move up or Move down press: the two rows exchange values, so the form re-renders in
      * the new order and the save that follows stores it.
      *
      * The buttons are no-submit, like core's repeat deletion, so a press saves nothing. The values
      * are exchanged through constants, which win over the submitted ones when the form renders;
-     * the rows keep their indexes, and process_slides() takes the order from the indexes, so the
+     * the rows keep their indexes, and notice_save takes the order from the indexes, so the
      * next save writes exactly what is on screen — no order column has to travel with the form.
      * A press at an end of the strip changes nothing.
      *
@@ -1715,7 +1778,7 @@ class notice_form extends \core\form\persistent {
          * mints an empty draft area of its own, and the save path syncs that empty area over
          * local_awareness/content/<noticeid>, deleting every file embedded in the notice.
          *
-         * file_prepare_draft_area() only copies when the draft id is empty, so on submit the
+         * open_area() only copies when the draft id is empty, so on submit the
          * user's in-progress draft is left alone and deletions made in the editor still stick.
          */
         $noticeid = (int) $this->get_persistent()->get('id');
@@ -1723,16 +1786,12 @@ class notice_form extends \core\form\persistent {
         $content = is_array($data->content)
             ? $data->content
             : ['text' => (string) $data->content, 'format' => FORMAT_HTML];
-        $content['text'] = file_prepare_draft_area(
-            $draftitemid,
-            \context_system::instance()->id,
-            'local_awareness',
+        [$content['itemid'], $content['text']] = notice_save::open_area(
             'content',
-            $noticeid > 0 ? $noticeid : null,
-            helper::get_file_editor_options(),
+            (int) $draftitemid,
+            $noticeid,
             $content['text']
         );
-        $content['itemid'] = $draftitemid;
         $data->content = $content;
 
         // Ensure reqcourse is always an integer (0 = no course).
@@ -1784,7 +1843,7 @@ class notice_form extends \core\form\persistent {
             /*
              * A stored slide opens on the medium it carries. get_mediatype() answers text for a
              * slide with neither, and the picker has no such choice — an empty slide is an image
-             * slide waiting for its image, which is what the default already is.
+             * slide waiting for its image, which is what a new row opens on.
              */
             $data->slide_media[$i] = $slide->get_mediatype() === slide::MEDIA_VIDEO
                 ? slide::MEDIA_VIDEO

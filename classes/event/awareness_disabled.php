@@ -36,12 +36,13 @@ class awareness_disabled extends \core\event\base {
     }
 
     /**
-     * Gets description.
+     * Gets description: who did it is whoever acted, not the notice's author, who may be somebody else.
+     *
      * @return string
      */
     #[\Override]
     public function get_description() {
-        return "The user with id '$this->relateduserid' disabled the notice with id '$this->objectid'";
+        return "The user with id '$this->userid' disabled the notice with id '$this->objectid'";
     }
 
     /**

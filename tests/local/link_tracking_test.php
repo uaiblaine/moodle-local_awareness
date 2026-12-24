@@ -23,7 +23,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 /**
  * The reader's dialogue tracks only the links the server registered.
  *
- * helper::update_hyperlinks() gives data-linkid to the anchors in the stored content when the
+ * local\notice_save gives data-linkid to the anchors in the stored content when the
  * notice is saved. Anchors that appear later, at render time, carry none: a link the multimedia
  * filter did not turn into a player, or text filter output. notice.js must not send those to the
  * tracking service, which refuses a click without a link id and makes the reader see an error

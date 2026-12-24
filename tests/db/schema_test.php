@@ -211,4 +211,24 @@ final class schema_test extends \advanced_testcase {
         $this->assertSame(0, (int) $DB->get_field('local_awareness', 'courseid', ['id' => $site->get('id')]));
         $this->assertSame((int) $course->id, (int) $DB->get_field('local_awareness', 'courseid', ['id' => $mine->get('id')]));
     }
+
+    /**
+     * The click history is reachable by its date, which is what its cleanup filters by.
+     *
+     * @return void
+     */
+    public function test_the_click_history_is_reachable_by_date(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        $columnsets = array_values(array_map(
+            static fn(array $i): array => $i['columns'],
+            $DB->get_indexes('local_awareness_hlinks_his')
+        ));
+
+        // Control: the index its foreign key builds was read.
+        $this->assertContains(['hlinkid'], $columnsets);
+        $this->assertContains(['timecreated'], $columnsets, 'the cleanup reads the whole table to find what is old');
+    }
 }

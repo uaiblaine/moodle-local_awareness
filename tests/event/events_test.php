@@ -206,6 +206,7 @@ final class events_test extends \advanced_testcase {
                 awareness_link_clicked::class,
                 awareness_dismissed::class,
                 awareness_acknowledged::class,
+                awareness_disabled::class,
                 awareness_deleted::class,
             ],
             array_map(static fn($event): string => get_class($event), array_values($events))
@@ -320,7 +321,7 @@ final class events_test extends \advanced_testcase {
     }
 
     /**
-     * Deleting a notice fires awareness_deleted.
+     * Deleting a live notice fires awareness_disabled, because it is switched off first, then awareness_deleted.
      */
     public function test_delete_fires_deleted(): void {
         $this->resetAfterTest();
@@ -333,7 +334,7 @@ final class events_test extends \advanced_testcase {
             helper::delete_notice($notice);
         });
 
-        $this->assertSame([awareness_deleted::class], $fired);
+        $this->assertSame([awareness_disabled::class, awareness_deleted::class], $fired);
     }
 
     /**

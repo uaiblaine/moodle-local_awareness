@@ -104,17 +104,17 @@ class slide extends persistent {
     /**
      * What this slide shows.
      *
-     * An image wins over a link, which the form does not allow to coexist; the order here only
-     * decides what a row written by another path renders as.
+     * A link wins over an image. The form does not let both be chosen, but a slide switched from an image to
+     * a video used to keep its picture beside the link: the link is what its author chose last.
      *
      * @return string One of the MEDIA_* constants.
      */
     public function get_mediatype(): string {
-        if ($this->get_image() !== null) {
-            return self::MEDIA_IMAGE;
-        }
         if (trim((string) $this->get('videourl')) !== '') {
             return self::MEDIA_VIDEO;
+        }
+        if ($this->get_image() !== null) {
+            return self::MEDIA_IMAGE;
         }
 
         return self::MEDIA_TEXT;

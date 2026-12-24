@@ -413,10 +413,10 @@ final class layout_form_test extends \advanced_testcase {
         $errors = $this->validate($this->form(), ['template' => 'classic'] + $payload);
         $this->assertArrayNotHasKey('slide_caption[1]', $errors, 'a hidden row stops the save');
 
-        // The hidden row is stored clean, as before, rather than ending the save with an exception.
-        $notice = new awareness(0, (object) ['title' => 'Policy update', 'content' => '<p>Read it.</p>']);
-        $notice->create();
-        helper::process_slides($notice, helper::slide_rows((object) $payload));
+        // A caller without the form has the caption stored clean, rather than its save ended by an exception.
+        $bare = ['title' => 'No form', 'content' => '<p>Read it.</p>', 'template' => 'carousel'];
+        helper::create_new_notice((object) ($bare + $payload));
+        $notice = awareness::get_record(['title' => 'No form']);
         $captions = array_map(fn(slide $slide): string => $slide->get('caption'), slide::for_notice((int) $notice->get('id')));
         $this->assertSame(['Rooms with < 5 places', 'Rooms with'], $captions);
     }
@@ -547,5 +547,207 @@ final class layout_form_test extends \advanced_testcase {
         $this->assertArrayHasKey($header, $state, "{$header} is not a collapsible section");
 
         return (bool) $state[$header];
+    }
+
+    /**
+     * A text longer than its column is refused on its field with the reason, and one that fits is not.
+     *
+     * The limits asserted are the columns' own. Before, the save ended in a database error.
+     */
+    public function test_a_text_longer_than_its_column_is_refused_on_its_field(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $limits = ['title' => 1333, 'pathmatch' => 1333, 'modal_width' => 20, 'modal_height' => 20, 'videourl' => 1333];
+        foreach ($limits as $field => $max) {
+            $make = static fn(int $length): string => match ($field) {
+                'videourl' => str_pad('https://example.com/', $length, 'a'),
+                'modal_width', 'modal_height' => str_pad('', $length - 2, '1') . 'px',
+                // Characters, not bytes, are what a column counts.
+                default => str_repeat('é', $length),
+            };
+            $rest = ['template' => 'video', 'videourl' => 'https://example.com/v'];
+            $errors = $this->validate($this->form(), [$field => $make($max)] + $rest);
+            $this->assertArrayNotHasKey($field, $errors, "{$field} is refused at its limit");
+            $errors = $this->validate($this->form(), [$field => $make($max + 1)] + $rest);
+            $reason = get_string('notice:text:toolong', 'local_awareness', (object) ['length' => $max + 1, 'max' => $max]);
+            $this->assertSame($reason, $errors[$field] ?? null, "{$field} is not refused over its limit");
+        }
+
+        // A link the layout does not use is dropped by the save, so it stops nothing.
+        $long = str_pad('https://example.com/', 1400, 'a');
+        $errors = $this->validate($this->form(), ['template' => 'classic', 'videourl' => $long]);
+        $this->assertArrayNotHasKey('videourl', $errors);
+    }
+
+    /**
+     * A slide's link longer than its column is refused on its row; the rows another layout hides are not read.
+     */
+    public function test_a_slide_link_longer_than_its_column_is_refused_on_its_row(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $fits = str_pad('https://example.com/', 1333, 'a');
+        $rows = [
+            'slide_media' => [slide::MEDIA_VIDEO, slide::MEDIA_VIDEO],
+            'slide_caption' => ['One', 'Two'],
+            'slide_videourl' => [$fits, $fits . 'a'],
+            'slide_image' => [0, 0],
+            'slide_id' => [0, 0],
+        ];
+
+        $errors = $this->validate($this->form(), ['template' => 'carousel'] + $rows);
+        $reason = get_string('notice:text:toolong', 'local_awareness', (object) ['length' => 1334, 'max' => 1333]);
+        $this->assertSame($reason, $errors['slide_videourl[1]'] ?? null);
+        $this->assertArrayNotHasKey('slide_videourl[0]', $errors, 'a link that fits was refused');
+
+        // The author sees no row to correct under another layout, so the save goes on, and stores no slide.
+        $this->assertArrayNotHasKey('slide_videourl[1]', $this->validate($this->form(), ['template' => 'classic'] + $rows));
+        $hidden = ['title' => 'Hidden rows', 'content' => '<p>Read it.</p>', 'template' => 'classic'];
+        helper::create_new_notice((object) ($hidden + $rows));
+        $notice = awareness::get_record(['title' => 'Hidden rows']);
+        $this->assertSame([], slide::for_notice((int) $notice->get('id')));
+    }
+
+    /**
+     * A link in the text that is longer than the column it is kept in is refused on the text, naming it.
+     */
+    public function test_a_long_link_in_the_text_is_refused_on_the_text(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $fits = str_pad('https://example.com/', 1333, 'a');
+        $check = fn(string $html): ?string => $this->submit_content($html, file_get_unused_draft_itemid());
+
+        $said = $check('<p><a href="' . $fits . '">' . str_repeat('é', 1333) . '</a></p>');
+        $this->assertNull($said, 'a link that fits was refused');
+        $said = $check('<p><a href="https://example.com/">Short</a> <a href="' . $fits . 'a">R&amp;D &lt;b&gt;x</a></p>');
+        $this->assertSame(
+            get_string('notice:content:linktoolong', 'local_awareness', (object) [
+                'name' => 'R&amp;D &lt;b&gt;x', 'length' => 1334, 'max' => 1333,
+            ]),
+            $said,
+            'the message is printed as HTML, so the name of the link is escaped'
+        );
+        $said = (string) $check('<p><a href="https://example.com/">' . str_repeat('é', 1334) . '</a></p>');
+        $this->assertStringContainsString('1334', $said, 'the words of the link are not measured');
+    }
+
+    /**
+     * What the form says of a text, posted and judged as the page does it.
+     *
+     * Core hands extra_validation() the text alone, without the draft area posted beside it.
+     *
+     * @param string $html The text.
+     * @param int $draftid Its draft area.
+     * @return string|null The error on the text; null when the form takes the submission.
+     */
+    private function submit_content(string $html, int $draftid): ?string {
+        global $PAGE;
+
+        $PAGE->set_url('/local/awareness/editnotice.php');
+        notice_form::mock_submit([
+            'title' => 'Policy update',
+            'content' => ['text' => $html, 'format' => FORMAT_HTML, 'itemid' => $draftid],
+            'template' => 'classic',
+            'positiongroup' => ['position' => 'center'],
+            'position' => 'center',
+            'perpetual' => 1,
+            'reqcourse' => 0,
+        ]);
+        // As a request has it: the draft area is read from there.
+        $_REQUEST = $_POST;
+        $form = $this->form();
+        $valid = $form->is_validated();
+        $mform = (new \ReflectionProperty(\moodleform::class, '_form'))->getValue($form);
+        $_POST = [];
+        $_REQUEST = [];
+        $error = $mform->getElementError('content') ?: null;
+        $this->assertSame($error === null, $valid, json_encode(array_map('strval', $mform->_errors)));
+
+        return $error;
+    }
+
+    /**
+     * A link to an attached file is measured as it is stored, not as the editor's longer draft address.
+     */
+    public function test_a_link_to_an_attached_file_is_measured_as_it_is_stored(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $draftid = file_get_unused_draft_itemid();
+        $other = $this->draft_with_image();
+        $stored = strlen('@@PLUGINFILE@@/');
+        $address = static fn(int $area, string $file): string => \moodle_url::make_draftfile_url(
+            $area,
+            '/',
+            ''
+        )->out(false) . $file;
+
+        $file = str_repeat('b', 1333 - $stored);
+        $this->assertGreaterThan(1333, strlen($address($draftid, $file)), 'Control: the draft address is the longer one.');
+        $this->assertNull($this->submit_content('<a href="' . $address($draftid, $file) . '">File</a>', $draftid));
+        $this->assertNotNull($this->submit_content('<a href="' . $address($draftid, $file) . 'b">File</a>', $draftid));
+
+        // Nor as the address of another editor's draft area, from where a picture was pasted.
+        $query = '&amp;' . str_repeat('b', 1333 - $stored - strlen('slide.png&'));
+        $this->assertNull($this->submit_content('<a href="' . $address($other, 'slide.png') . $query . '">File</a>', $draftid));
+        $this->assertNotNull($this->submit_content('<a href="' . $address($other, 'slide.png') . $query . 'b">File</a>', $draftid));
+    }
+
+    /**
+     * A picture pasted from an editor whose draft area is gone is an error on the text, not the end of the page.
+     */
+    public function test_a_pasted_picture_that_is_gone_is_said_on_the_text(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $draftid = file_get_unused_draft_itemid();
+        $other = $this->draft_with_image();
+        $html = '<p>Read it. <img src="' . \moodle_url::make_draftfile_url($other, '/', 'slide.png')->out(false) . '" alt=""></p>';
+        $this->assertNull($this->submit_content($html, $draftid), 'Control: a picture that is there is copied.');
+
+        file_clear_draft_area($other);
+        $said = $this->submit_content($html, file_get_unused_draft_itemid());
+        $this->assertSame(get_string('notice:content:pastedgone', 'local_awareness'), $said);
+    }
+
+    /**
+     * The save refuses the same texts before it writes anything, for a caller that came by no form.
+     */
+    public function test_the_save_refuses_what_its_columns_cannot_hold_before_it_writes(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('allow_update', 1, 'local_awareness');
+        $long = str_pad('https://example.com/', 1334, 'a');
+        $good = ['title' => 'Stored', 'content' => '<p><a href="https://example.com/">Policy</a></p>', 'template' => 'carousel'];
+        helper::create_new_notice((object) $good);
+        $notice = awareness::get_record(['title' => 'Stored']);
+        $before = $DB->get_record('local_awareness', ['id' => $notice->get('id')]);
+
+        $bad = [
+            'title' => ['title' => str_repeat('é', 1334)],
+            'pathmatch' => ['pathmatch' => str_repeat('a', 1334)],
+            'modal_width' => ['modal_width' => str_repeat('1', 19) . 'px'],
+            'videourl' => ['template' => 'video', 'videourl' => $long],
+            'content' => ['content' => '<p><a href="' . $long . '">Policy</a></p>'],
+            'slide_videourl' => ['slide_videourl' => [$long], 'slide_id' => [0]],
+        ];
+        foreach ($bad as $field => $values) {
+            foreach (['create', 'update'] as $verb) {
+                try {
+                    $data = (object) ($values + $good);
+                    $verb === 'create' ? helper::create_new_notice($data) : helper::update_notice($notice, $data);
+                    $this->fail("{$verb} stored a {$field} its column cannot hold");
+                } catch (\invalid_parameter_exception $e) {
+                    $this->assertStringContainsString($field, $e->debuginfo);
+                }
+            }
+        }
+        $this->assertSame(1, $DB->count_records('local_awareness'));
+        $after = $DB->get_record('local_awareness', ['id' => $notice->get('id')]);
+        $this->assertEquals($before, $after, 'a refused save changed the notice');
+        $this->assertSame(1, $DB->count_records('local_awareness_hlinks'));
+
+        // Control: the same update with every text at its limit is stored.
+        helper::update_notice($notice, (object) (['title' => str_repeat('é', 1333), 'pathmatch' => str_repeat('a', 1333)] + $good));
+        $this->assertSame(1333, \core_text::strlen($DB->get_field('local_awareness', 'title', ['id' => $notice->get('id')])));
     }
 }

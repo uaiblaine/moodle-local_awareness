@@ -174,6 +174,7 @@ class manage_page implements renderable, templatable {
             // Only an author is offered a create button; a reports-only viewer reads the list.
             'createurl' => helper::require_author($this->scope, 'manage', false) ? $this->createurl : '',
             'createlabel' => get_string('notice:create', 'local_awareness'),
+            'deliveryoff' => delivery_off::export(),
             'stats' => $this->stats(),
             'filters' => [
                 'namelabel' => get_string('manage:filter:name', 'local_awareness'),

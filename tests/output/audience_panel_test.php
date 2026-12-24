@@ -16,6 +16,8 @@
 
 namespace local_awareness\output;
 
+use local_awareness\audience\estimator;
+use local_awareness\local\author_scope;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
@@ -82,5 +84,52 @@ final class audience_panel_test extends \advanced_testcase {
 
         $this->assertSame(1, preg_match('/<span[^>]*data-slot="state"[^>]*>(.*?)<\/span>/s', $html, $state));
         $this->assertStringContainsString(get_string('audience:state:idle', 'local_awareness'), $state[1]);
+    }
+
+    /**
+     * Every rule the estimate counts and the author can set has a row in the summary, in both editors.
+     *
+     * A rule without one narrows the number under a summary that says no rule is set. The rules the
+     * scope decides by itself have none: there is nothing of the author's to count.
+     */
+    public function test_the_summary_has_a_row_for_every_rule_the_editor_offers(): void {
+        global $PAGE;
+
+        $this->resetAfterTest();
+
+        $rows = [
+            'cohorts' => 'cohorts',
+            'filter_role' => 'role',
+            'reqcourse' => 'reqcourse',
+            'filter_category' => 'categories',
+            'filter_course' => 'courses',
+            'filter_groups' => 'groups',
+            'filter_format' => 'formats',
+            'filter_competency_rules' => 'competencies',
+        ];
+        $this->assertEqualsCanonicalizing(estimator::AUDIENCE_FIELDS, array_keys($rows), 'a counted rule this test does not name');
+
+        $course = $this->getDataGenerator()->create_course();
+        $hidden = [
+            'site' => ['groups'],
+            'course' => ['courses', 'categories', 'formats'],
+        ];
+        foreach (['site' => author_scope::site(), 'course' => author_scope::course((int) $course->id)] as $name => $scope) {
+            $export = (new audience_panel(null, $scope))->export_for_template($PAGE->get_renderer('core'));
+            $keys = array_column($export['audience']['summary'], 'key');
+            $this->assertEqualsCanonicalizing(array_diff($rows, $hidden[$name]), $keys, "the {$name} editor");
+            foreach ($export['audience']['summary'] as $row) {
+                $this->assertStringNotContainsString('[[', $row['label']);
+            }
+        }
+
+        // The numbers are the module's: each row is counted from its own rule, in the source and in what Moodle serves.
+        $root = dirname(__DIR__, 2);
+        $source = (string) file_get_contents($root . '/amd/src/audience_estimator.js');
+        $built = (string) file_get_contents($root . '/amd/build/audience_estimator.min.js');
+        foreach ($rows as $field => $key) {
+            $this->assertMatchesRegularExpression("/\b{$key}: criteria\.{$field} \?/", $source);
+            $this->assertMatchesRegularExpression("/\b{$key}:criteria\.{$field}\?/", $built);
+        }
     }
 }

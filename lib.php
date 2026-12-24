@@ -80,7 +80,8 @@ function local_awareness_pluginfile($course, $cm, $context, $filearea, $args, $f
 
     $fs = get_file_storage();
     $file = $fs->get_file($context->id, 'local_awareness', $filearea, $itemid, $filepath, $filename);
-    if (!$file) {
+    // A file a save has parked is stored and is not the notice's: see notice_save.
+    if (!$file || !\local_awareness\local\notice_save::is_the_notices($file)) {
         return false;
     }
 
