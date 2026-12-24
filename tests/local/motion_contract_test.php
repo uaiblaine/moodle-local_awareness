@@ -485,6 +485,57 @@ final class motion_contract_test extends \basic_testcase {
     }
 
     /**
+     * A layout whose header lies on the picture is given up when there is no picture to lie on.
+     *
+     * The hero and the image layout take the header out of the flow, over a band that is hidden when
+     * nothing was uploaded: the title fell over the text and below the buttons. Which layouts do so is
+     * read from the stylesheet, so one added there without the module knowing it fails here.
+     */
+    public function test_a_layout_drawn_on_its_picture_is_given_up_without_one(): void {
+        $overlaid = [];
+        $headers = 0;
+        foreach ($this->rules($this->css()) as [$group, $declarations]) {
+            foreach (array_map('trim', explode(',', $group)) as $selector) {
+                if (preg_match('/\.local-awareness-tpl-([a-z]+)\b.*\.modal-header$/', $selector, $match)) {
+                    $headers++;
+                    if (preg_match('/(^|[;\s])position\s*:\s*absolute/', $declarations)) {
+                        $overlaid[$match[1]] = $match[1];
+                    }
+                }
+            }
+        }
+        $this->assertGreaterThan(count($overlaid), $headers, 'no layout keeps its header in the flow; the scan is blind');
+        $this->assertNotEmpty($overlaid, 'no layout lays its header over the picture; the scan is blind');
+
+        $source = $this->read('amd/src/modal_notice.js');
+        $this->assertSame(1, preg_match('/PICTURED: \[([^\]]+)\]/', $source, $list), 'the module names no such layout');
+        preg_match_all("/'([a-z]+)'/", $list[1], $values);
+        $this->assertEqualsCanonicalizing(array_values($overlaid), $values[1], 'the module and the stylesheet disagree');
+        $this->assertSame([], array_diff($values[1], awareness::BAND), 'a layout with no band cannot need its picture');
+
+        // Both ways of having no picture: none in the payload, and one the browser cannot load.
+        $start = strpos($source, 'ModalNotice.prototype.setMedia = function(notice)');
+        $this->assertNotFalse($start);
+        $body = substr($source, $start, strpos($source, "\n        };", $start) - $start);
+        $this->assertMatchesRegularExpression(
+            '/if \(APPEARANCE\.PICTURED\.indexOf\(notice\.template\) !== -1 && !notice\.bgimageurl\) \{\s*lost\(\);/',
+            $body,
+            'a notice with no picture keeps the layout drawn on one'
+        );
+        $this->assertSame(1, preg_match_all("/probe\.addEventListener\('error', lost\)/", $body), 'a failed hero goes unnoticed');
+        $this->assertSame(1, preg_match_all("/band\.find\('img'\)\.on\('error', lost\)/", $body), 'a failed image goes unnoticed');
+
+        // The dialogue is reused: a picture that fails late must not undress the notice shown after it.
+        $this->assertMatchesRegularExpression('/if \(modal\.mediaturn === turn\) \{\s*modal\.losePicture\(\);/', $body);
+
+        $this->assertMatchesRegularExpression(
+            '/PICTURED:\["hero","image"\].*losePicture/s',
+            $this->read('amd/build/modal_notice.min.js'),
+            'amd/build/modal_notice.min.js predates its source: rebuild it'
+        );
+    }
+
+    /**
      * The module knows which layout covers the screen, and only unhides the note the form wrote.
      *
      * For a fullscreen layout the position field stays on the form, covered, and the module marks

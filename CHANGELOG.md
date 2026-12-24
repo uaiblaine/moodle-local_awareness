@@ -68,6 +68,16 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.
 
+### Fixed (version 2026100514, no database changes)
+
+- **A "Hero image" notice without an image can be read.** The title was laid over a band that was not
+  there, and fell below the Close button, cut off. Such a notice is now shown as "Classic", and so is
+  one whose image does not load. An "Image" notice whose file is gone or does not load, which was a
+  close button and nothing else, is shown the same way, with its title and its text. The help of
+  "Layout" says so for "Hero image".
+- A carousel slide left with neither picture nor caption, because its file is gone, is no longer shown
+  as a blank slide with the arrows over the dots.
+
 ### Fixed (version 2026100512)
 
 - **A notice stays whole while it is being saved.** A save writes the notice, its files, its links and

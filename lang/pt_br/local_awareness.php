@@ -429,7 +429,7 @@ $string['notice:template:video:desc'] = 'Um player montado a partir do link de v
 $string['notice:template_help'] = 'A forma do diálogo que o leitor vê. Seja qual for, ele escurece a página atrás e mantém o teclado dentro dele.
 
 - **Clássico**: um cabeçalho, o conteúdo e um rodapé.
-- **Destaque**: a imagem enviada como faixa no topo, com o título sobre ela.
+- **Destaque**: a imagem enviada como faixa no topo, com o título sobre ela. Sem imagem, fica como o **Clássico**.
 - **Dividido**: a imagem enviada como um painel ao lado do texto. Sem imagem, o painel fica na cor do site.
 - **Minimalista**: uma caixa estreita com o título, o texto e os botões. Não pode ser "Exige reconhecimento".
 - **Tela cheia**: ocupa a janela inteira. Não tem posição.
