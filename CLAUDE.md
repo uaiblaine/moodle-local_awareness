@@ -443,6 +443,9 @@ Behat site fails every scenario on the same core locator and looks like your bug
   than as a cover. `notice_form.js` mirrors the ceilings and the strip, `modal_notice.js` the
   compact and band lists, and `motion_contract_test` pins every mirror against the persistent — a
   layout added to `TEMPLATES` without a decision in each fails there, not in front of a reader.
+  A layout whose header `styles.css` takes out of the flow, over the picture, is also in the module's
+  `PICTURED` (hero, image): with no picture, or one that does not load, `losePicture()` makes the
+  dialogue wear `classic`, so the class on the dialogue is what is drawn, not always what is stored.
   The image layout is the picture alone: the text is optional and offscreen (the picture's
   description), the title is its alt, the footer is `position: absolute; visibility: hidden` —
   never `display: none`, which the footer's own `d-flex` beats with `!important` — and the
