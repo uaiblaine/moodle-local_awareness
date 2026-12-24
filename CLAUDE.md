@@ -162,7 +162,7 @@ Behat site fails every scenario on the same core locator and looks like your bug
   at the top of a document: given a body with several, it put the later ones inside the first, and
   wrote none of them back when the first was an image or a rule. The class parses inside an element of the
   plugin's own, which is no HTML element, so no end tag in the body closes it.
-  `html_fragment_test` saves each shape of body three times; rows saved before 2026100513 are still nested.
+  `html_fragment_test` saves each shape of body three times; rows saved before 2026100515 are still nested.
 
 - **`pathmatch` is matched piece by piece, never as a regular expression**
   (`helper::reach_matches()`): the page URL is the client's, and several `%` against a long URL
@@ -449,6 +449,9 @@ Behat site fails every scenario on the same core locator and looks like your bug
   than as a cover. `notice_form.js` mirrors the ceilings and the strip, `modal_notice.js` the
   compact and band lists, and `motion_contract_test` pins every mirror against the persistent — a
   layout added to `TEMPLATES` without a decision in each fails there, not in front of a reader.
+  A layout whose header `styles.css` takes out of the flow, over the picture, is also in the module's
+  `PICTURED` (hero, image): with no picture, or one that does not load, `losePicture()` makes the
+  dialogue wear `classic`, so the class on the dialogue is what is drawn, not always what is stored.
   The image layout is the picture alone: the text is optional and offscreen (the picture's
   description), the title is its alt, the footer is `position: absolute; visibility: hidden` —
   never `display: none`, which the footer's own `d-flex` beats with `!important` — and the
