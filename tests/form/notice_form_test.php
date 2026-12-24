@@ -535,6 +535,10 @@ final class notice_form_test extends \advanced_testcase {
         $this->assertSame(1, preg_match('/<select[^>]*name="cohorts\[\]"[^>]*>(.*?)<\/select>/s', $site, $sitecohorts));
         $this->assertStringContainsString('Unwired cohort', $sitecohorts[1]);
 
+        // The estimate beside them counts the groups in the course's editor, the only one that offers them.
+        $this->assertStringContainsString('data-summary-key="groups"', $mine);
+        $this->assertStringNotContainsString('data-summary-key="groups"', $site);
+
         // The competency picker is told its course.
         $this->assertStringContainsString('data-courseid="' . $course->id . '"', $mine);
         $this->assertStringContainsString('data-courseid="0"', $site);

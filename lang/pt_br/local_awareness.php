@@ -54,9 +54,13 @@ $string['audience:state:manual_ready'] = 'Clique em "Calcular alcance" quando es
 $string['audience:state:queued'] = 'Calculando em segundo plano…';
 $string['audience:state:timeout'] = 'O cálculo demorou mais do que o esperado. Tente novamente.';
 $string['audience:state:wholesite'] = 'Nenhum filtro de público definido, então este é o total de usuários ativos do site. Calculado em {$a}.';
+$string['audience:summary:categories'] = 'Categorias';
 $string['audience:summary:cohorts'] = 'Coortes';
 $string['audience:summary:competencies'] = 'Competências';
 $string['audience:summary:courses'] = 'Cursos';
+$string['audience:summary:formats'] = 'Formatos de curso';
+$string['audience:summary:groups'] = 'Grupos';
+$string['audience:summary:reqcourse'] = 'Curso exigido';
 $string['audience:summary:role'] = 'Papel';
 $string['audience:title'] = 'Estimativa de público';
 $string['awareness:manage'] = 'Gerenciar alertas do site';
@@ -135,6 +139,7 @@ $string['event:disable'] = 'Alerta desabilitado';
 $string['event:dismiss'] = 'Alerta dispensado';
 $string['event:enable'] = 'Alerta habilitado';
 $string['event:estimateaudience'] = 'Estimativa de público solicitada';
+$string['event:leftbehind'] = 'Alerta deixado por um curso excluído';
 $string['event:reset'] = 'Alerta redefinido';
 $string['event:update'] = 'Alerta atualizado';
 $string['filter_category'] = 'Categoria';
@@ -190,6 +195,9 @@ $string['filter_theme'] = 'Tema';
 $string['filters'] = 'Filtros';
 $string['manage:actions:menu'] = 'Ações de {$a}';
 $string['manage:actions:named'] = '{$a->action}: {$a->title}';
+$string['manage:deliveryoff'] = 'Os alertas estão desligados em todo o site: ninguém recebe nenhum, seja qual for o status.';
+$string['manage:deliveryoff:ask'] = 'Peça a um administrador do site para ligá-los.';
+$string['manage:deliveryoff:setting'] = 'Abrir a configuração que os liga';
 $string['manage:empty:filtered'] = 'Nenhum alerta corresponde a estes filtros.';
 $string['manage:empty:none'] = 'Nenhum alerta foi cadastrado ainda.';
 $string['manage:filter:clear'] = 'Limpar filtros';
@@ -264,6 +272,9 @@ $string['notice:bgimage_help'] = 'Envie uma imagem para o diálogo. O que ela vi
 $string['notice:cohort'] = 'Coorte';
 $string['notice:cohort:all'] = 'Todos os usuários';
 $string['notice:content'] = 'Conteúdo';
+$string['notice:content:linktexttoolong'] = 'O link que começa com "{$a->name}" tem {$a->length} caracteres de texto, e é possível guardar no máximo {$a->max}. Coloque o link em menos palavras.';
+$string['notice:content:linktoolong'] = 'O endereço do link "{$a->name}" tem {$a->length} caracteres, e é possível guardar no máximo {$a->max}. Use um endereço mais curto.';
+$string['notice:content:pastedgone'] = 'Uma imagem ou um arquivo colado de outro editor não pôde ser copiado para este texto. Remova-o e insira-o aqui novamente.';
 $string['notice:content_help'] = 'O que o diálogo diz.
 
 - O layout Imagem mostra só a imagem: ali, o que você escrever é opcional e é lido por leitores de tela como a descrição da imagem.
@@ -438,6 +449,7 @@ Quando usar cada uma:
 
 **Exemplo**: um alerta de manutenção como **Faixa** no topo, e os novos termos de uso em **Tela cheia**.';
 $string['notice:text:tag'] = 'Este texto tem um "<" colado ao caractere seguinte. O Moodle lê isso como o início de uma tag e o removeria, com o que vem depois. Coloque um espaço depois do "<" ou retire a tag.';
+$string['notice:text:toolong'] = 'Isto tem {$a->length} caracteres, e é possível guardar no máximo {$a->max}. Encurte.';
 $string['notice:title'] = 'Título';
 $string['notice:validity'] = 'Vigência';
 $string['notice:validity:current'] = 'Vigente';

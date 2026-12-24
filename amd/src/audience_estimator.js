@@ -278,8 +278,12 @@ define([
         }
         var counts = {
             cohorts: criteria.cohorts ? criteria.cohorts.length : 0,
-            courses: criteria.filter_course ? criteria.filter_course.length : 0,
             role: criteria.filter_role ? criteria.filter_role.length : 0,
+            reqcourse: criteria.reqcourse ? 1 : 0,
+            categories: criteria.filter_category ? criteria.filter_category.length : 0,
+            courses: criteria.filter_course ? criteria.filter_course.length : 0,
+            groups: criteria.filter_groups ? criteria.filter_groups.length : 0,
+            formats: criteria.filter_format ? criteria.filter_format.length : 0,
             competencies: criteria.filter_competency_rules ? criteria.filter_competency_rules.length : 0
         };
         Object.keys(counts).forEach(function(key) {

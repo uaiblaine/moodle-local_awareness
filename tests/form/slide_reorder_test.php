@@ -420,9 +420,7 @@ final class slide_reorder_test extends \advanced_testcase {
      * A save listing one slide twice is refused before anything is written, notice row included.
      *
      * The rows are read before the notice is saved, so the refusal has to come from there: the
-     * title in the same payload is the control that nothing was written first. The second half
-     * calls the reconciliation directly, the way a caller that never built its rows through
-     * slide_rows() would, and must be refused all the same.
+     * title in the same payload is the control that nothing was written first.
      */
     public function test_a_save_listing_a_slide_twice_is_refused_before_anything_is_written(): void {
         $this->resetAfterTest();
@@ -458,14 +456,8 @@ final class slide_reorder_test extends \advanced_testcase {
         $this->assertSame('slide.png', $stored[0]->get_image()->get_filename(), 'the first slide lost its image');
 
         // Two rows apart, not next door: the third row repeats the first.
-        $rows = (object) [
-            'slide_caption' => ['Overwritten', 'Kept', 'Winner'],
-            'slide_videourl' => ['', '', ''],
-            'slide_image' => [0, 0, 0],
-            'slide_id' => [$ids[0], $ids[1], $ids[0]],
-        ];
         $this->expectException(\invalid_parameter_exception::class);
-        helper::process_slides($notice, $rows);
+        helper::slide_rows((object) ['slide_id' => [$ids[0], $ids[1], $ids[0]]]);
     }
 
     /**

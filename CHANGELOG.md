@@ -33,6 +33,13 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- The estimate beside the audience fields of the editor has a line for every rule the author can set
+  and it counts. Groups and the required course had none in a course's editor, nor categories, course
+  formats and the required course in the site's, so the number fell under a summary of zeros. The
+  course's editor no longer shows "Courses", which its author does not choose (version 2026100512).
+- **The nightly cleanup of link clicks** reads the oldest clicks through a new index on their date and
+  removes them 5,000 at a time, instead of reading the whole table twice for each day of history
+  (version 2026100512). Database change: one index on `local_awareness_hlinks_his`.
 - **An H5P package placed in a notice is not protected by the notice**, and the README and the
   help of "Content" now say so: Moodle's own H5P player opens it for any logged-in user who has its
   address. Behaviour unchanged (version 2026100510).
@@ -60,6 +67,47 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 - Release zips and GitHub downloads now carry `lang/pt_br`, with every other language in the
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.
+
+### Fixed (version 2026100512)
+
+- **A notice stays whole while it is being saved.** A save writes the notice, its files, its links and
+  its slides one after the other, and one that stopped half way left the notice live with slides or
+  pictures missing, or with a text that pointed at the author's own draft files. The old notice is now
+  shown until the new one is complete, and a save that stops before that leaves it as it was. A picture
+  uploaded again under the same name is replaced a moment after the text. A
+  new notice is shown only once it is complete; a creation that stops leaves a draft, which the log
+  records. No other author can act on a notice from the list while it is being created.
+- A picture pasted from another editor that cannot be copied is an error on the text, instead of an error
+  page.
+- **A video slide keeps its link when its notice is edited.** The editor opened it as an image, and
+  pressing Save, with nothing changed, took the link away.
+- Saving a notice under a layout without slides leaves the slides it has as they are, for a return to the
+  carousel, even when another tab has changed them meanwhile. The ones the author removed before changing
+  the layout are removed.
+- A slide that kept its picture when it was switched to a video, as earlier versions left it, now shows
+  the video, and so does the editor's preview of a slide just switched.
+- A slide switched from an image to a video no longer goes on showing the image, with or without its link.
+- Deleting a course waits for a save of one of its notices, which could otherwise leave slides and files
+  of a notice that was gone. A notice that still cannot be deleted is in the log as "Notice left behind by
+  a deleted course", for a site manager to delete from the site's list.
+- The log names whoever disabled or deleted a notice, where it named the notice's last author.
+- **A text too long to be kept is refused on its field, with its length and the limit.** A link in the
+  text whose address or words pass 1,333 characters, a title, a page path, a video link, a slide's
+  link or a width or height too long for its column ended the save in a database error, some of them
+  after the notice had been written. The save itself refuses them too, before its first write.
+- **A deletion that stops half way can be asked for again.** The notice went first, so an interrupted
+  deletion left its readers' records, slides and files with nothing in the plugin to delete them from.
+  It is now switched off first, which the log records as "Notice disabled", and removed last. What goes,
+  and when, has not changed.
+- **The notice list and the editor say when delivery is switched off for the whole site.** Every badge,
+  the "Active notices" total and the editor's "Live · being shown" went on calling notices active while
+  nobody was shown one. One message above the list, and above the editor's form, now says so, with a
+  link to the setting for whoever may change it and, for anybody else, whom to ask; the editor's
+  status reads "Published · nobody is seeing it".
+- **On a phone, a notice in a corner keeps the same edge on both sides.** It touched the edge of the
+  screen across from its corner, on every page, and the layouts narrower than the screen ("Card",
+  "Minimal", "Image") sat against the left when centred. A corner notice whose author's width is wider
+  than the screen had the same fault on a larger screen, and now leaves the same room on both sides.
 
 ### Fixed (version 2026100511, no database changes)
 

@@ -170,4 +170,63 @@ final class purge_link_history_test extends \advanced_testcase {
             'a second click on the same link was collapsed into the first'
         );
     }
+
+    /**
+     * The work follows the rows to remove, not the days they span.
+     *
+     * @return void
+     */
+    public function test_the_cost_does_not_grow_with_the_days_of_history(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        set_config('linkhistory_lifetime', 30, 'local_awareness');
+        for ($day = 1; $day <= 40; $day++) {
+            $this->seed_click(1, 2, (30 + $day) * DAYSECS);
+        }
+        $fresh = $this->seed_click(1, 2, DAYSECS);
+
+        $task = new purge_link_history();
+        $before = $DB->perf_get_queries();
+        $task->execute();
+        $spent = $DB->perf_get_queries() - $before;
+
+        $this->assertSame([$fresh], array_map('intval', $DB->get_fieldset_select('local_awareness_hlinks_his', 'id', '')));
+        $this->assertLessThanOrEqual(4, $spent, 'one read and one delete for each day removed');
+    }
+
+    /**
+     * One statement removes a bounded number of rows, oldest first, and the time limit is asked after each.
+     *
+     * @return void
+     */
+    public function test_a_run_stops_between_two_batches(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        set_config('linkhistory_lifetime', 30, 'local_awareness');
+        $ids = [];
+        // All in one day, newest first, so neither the day nor the order of the ids decides.
+        for ($i = 1; $i <= 5; $i++) {
+            $ids[$i] = $this->seed_click(1, 2, 40 * DAYSECS + $i);
+        }
+
+        $spent = new class extends purge_link_history {
+            /** Rows one statement removes. */
+            const BATCH_SIZE = 2;
+            /** Already over when the first batch ends. */
+            const MAX_RUNTIME = -1;
+        };
+        $spent->execute();
+        $left = array_map('intval', $DB->get_fieldset_select('local_awareness_hlinks_his', 'id', '1 = 1 ORDER BY id'));
+        $this->assertSame([$ids[1], $ids[2], $ids[3]], $left, 'a run out of time removes one batch, the oldest');
+
+        // Control: the same batches with time left remove the rest, the short last one included.
+        $patient = new class extends purge_link_history {
+            /** Rows one statement removes. */
+            const BATCH_SIZE = 2;
+        };
+        $patient->execute();
+        $this->assertSame(0, $DB->count_records('local_awareness_hlinks_his'));
+    }
 }

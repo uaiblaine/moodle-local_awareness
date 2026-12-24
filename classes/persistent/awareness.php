@@ -154,6 +154,16 @@ class awareness extends persistent {
     }
 
     /**
+     * Whether a layout shows the slides, and so whether its editor does.
+     *
+     * @param string $template One of TEMPLATES.
+     * @return bool
+     */
+    public static function uses_slides(string $template): bool {
+        return $template === 'carousel';
+    }
+
+    /**
      * Whether a layout shows the uploaded image.
      *
      * The video and carousel layouts fill their media band from the video field and the slides,
@@ -405,7 +415,7 @@ class awareness extends persistent {
      *
      * The stamp goes in first; get_enabled_notices() says why.
      */
-    protected function purge_caches() {
+    public static function purge_caches(): void {
         $cache = self::get_enabled_notices_cache();
         $cache->set('stamp', random_string(20));
         $cache->delete('records');
@@ -441,6 +451,22 @@ class awareness extends persistent {
         if ($result) {
             self::purge_caches();
         }
+    }
+
+    /**
+     * Stop showing this notice, changing nothing else about it.
+     *
+     * For a deletion, not for an author: disabling saves the notice, and so names who saved it and may
+     * refuse a row from before a rule of today.
+     *
+     * @return void
+     * @throws \dml_exception
+     */
+    public function withdraw(): void {
+        global $DB;
+
+        $DB->set_field(self::TABLE, 'enabled', 0, ['id' => $this->get('id')]);
+        self::purge_caches();
     }
 
     /**
@@ -512,19 +538,6 @@ class awareness extends persistent {
             $ids = explode(',', $ids);
         }
         $data->cohorts = implode(',', array_filter(array_map('intval', (array) $ids)));
-    }
-
-    /**
-     * Update content of the notice
-     * @param awareness $persistent site notice persistent object
-     * @param string $content new content
-     * @return bool
-     * @throws \coding_exception
-     * @throws \core\invalid_persistent_exception
-     */
-    public static function update_notice_content(awareness $persistent, string $content) {
-        $persistent->set('content', $content);
-        return $persistent->update();
     }
 
     /**

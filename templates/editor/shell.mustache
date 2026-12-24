@@ -32,6 +32,7 @@
     * statuslabel (string), statusislive (bool), statusisblocked (bool)
     * savedlabel (string) — when the notice was last saved, empty when creating
     * unsavedlabel (string) — what the save-state line says once the form is touched
+    * deliveryoff (object|null) — set while the site shows no notice; see local_awareness/deliveryoff
     * requirements (string) — a warning to show above the form, or empty
     * formhtml (raw) — the rendered moodleform, tag and all
     * courseid (int) — the course the editor writes for, 0 for the site; editor_scope.js reads it
@@ -47,6 +48,11 @@
         "statusisblocked": false,
         "savedlabel": "Salvo em 16/08/26, 09:14",
         "unsavedlabel": "Alterações não salvas",
+        "deliveryoff": {
+            "message": "Os alertas estão desligados em todo o site.",
+            "settingurl": "",
+            "todo": "Peça a um administrador do site para ligá-los."
+        },
         "requirements": "",
         "formhtml": "<form id=\"mform1\"><input type=\"text\"></form>",
         "courseid": 0,
@@ -74,6 +80,10 @@
                     {{/savedlabel}}
                 </div>
             </div>
+
+            {{#deliveryoff}}
+                {{> local_awareness/deliveryoff }}
+            {{/deliveryoff}}
 
             {{#requirements}}
                 <div class="local-awareness-req-banner" role="status">
