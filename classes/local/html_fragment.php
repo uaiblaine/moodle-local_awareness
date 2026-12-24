@@ -19,9 +19,10 @@ namespace local_awareness\local;
 /**
  * A piece of HTML as a document the plugin can edit, and back to the same piece.
  *
- * libxml holds one element at the top of a document. Given a piece with several, it moves the later
- * ones into the first, or drops them when the first is empty by nature (an image, a rule). So the
- * piece is parsed inside an element of the plugin's own, and only what that element holds is given back.
+ * libxml holds one element at the top of a document. Given a piece with several, it puts the later
+ * ones inside the first, and writes none of them back when the first is empty by nature (an image, a
+ * rule). So the piece is parsed inside an element of the plugin's own, and only what that element
+ * holds is given back.
  *
  * @package    local_awareness
  * @copyright  2026 Anderson Blaine

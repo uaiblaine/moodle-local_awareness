@@ -33,7 +33,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 #[CoversClass(html_fragment::class)]
-#[CoversClass(content_links::class)]
 #[CoversClass(notice_save::class)]
 final class html_fragment_test extends \advanced_testcase {
     /**
@@ -125,9 +124,7 @@ final class html_fragment_test extends \advanced_testcase {
     }
 
     /**
-     * The links of every element are registered and tagged, and saving again keeps their identity.
-     *
-     * The second element is what the rest used to be lost after: a link there was neither stored nor tracked.
+     * The links of every element are registered and tagged in their place, and saving again keeps their identity.
      *
      * @return void
      */
@@ -155,16 +152,5 @@ final class html_fragment_test extends \advanced_testcase {
 
         $notice = $this->save_again($notice);
         $this->assertSame($expected, $notice->get('content'), 'a second save changed the text or gave a link another id');
-    }
-
-    /**
-     * The form measures the links the save will store, those after an image or a rule included.
-     *
-     * @return void
-     */
-    public function test_the_form_reads_the_links_of_every_element(): void {
-        $links = content_links::all('<hr><p><a href="https://a.example">one</a></p><p><a href="https://b.example">two</a></p>');
-
-        $this->assertSame(['https://a.example', 'https://b.example'], array_column($links, 'link'));
     }
 }

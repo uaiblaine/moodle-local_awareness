@@ -159,8 +159,8 @@ Behat site fails every scenario on the same core locator and looks like your bug
   output point for the same reason.
 
 - **The body is parsed and written back only through `local\html_fragment`.** libxml holds one element
-  at the top of a document: given a body with several, it moved the later ones into the first, and
-  dropped them when the first was an image or a rule. The class parses inside an element of the
+  at the top of a document: given a body with several, it put the later ones inside the first, and
+  wrote none of them back when the first was an image or a rule. The class parses inside an element of the
   plugin's own, which is no HTML element, so no end tag in the body closes it.
   `html_fragment_test` saves each shape of body three times; rows saved before 2026100513 are still nested.
 
