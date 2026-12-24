@@ -26,7 +26,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_awareness';
-$plugin->version = 2024100706;
+$plugin->version = 2024100707;
 $plugin->requires = 2024100700;
 $plugin->supported = [405, 405];
 $plugin->release = 'v4.5-r2';
