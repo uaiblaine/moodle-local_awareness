@@ -709,6 +709,9 @@ Behat site fails every scenario on the same core locator and looks like your bug
   filter output) carry no id, and `local_awareness_tracklink` refuses a click without one, which
   showed the reader an error. Repeat clicks are not throttled: each click is one row of the link
   history report source, and every throttle considered merged genuine clicks.
+  A link is recognised by `content_links::same_address()`, in PHP: the parser percent-encodes an address
+  when it writes the text back (accents, spaces, `[ ] { } | $ \`), so the row holds the author's
+  spelling and the text another one. Never look a link up by its address in SQL. `link_identity_test`.
   `modal_notice.js` routes the backdrop and Escape exits through `pressClose()`, which clicks only
   the first of the three `data-action="close"` buttons; a `trigger()` on the collection ran the
   close handler once per button.

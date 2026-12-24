@@ -38,6 +38,34 @@ final class content_links {
     }
 
     /**
+     * Whether two addresses are the same one, each spelled its own way.
+     *
+     * The parser percent-encodes an address when it writes the text back, so the one an author typed
+     * comes back in another spelling. What is encoded already is left as it is: "%2F" is not "/".
+     *
+     * @param string $one An address.
+     * @param string $other Another.
+     * @return bool
+     */
+    public static function same_address(string $one, string $other): bool {
+        return self::encoded($one) === self::encoded($other);
+    }
+
+    /**
+     * An address with every byte encoded but the ones no parser encodes.
+     *
+     * @param string $address The address.
+     * @return string
+     */
+    private static function encoded(string $address): string {
+        return preg_replace_callback(
+            '~[^A-Za-z0-9\-_.!\~*\'()@/:=?;#%&,+]~',
+            static fn(array $byte): string => rawurlencode($byte[0]),
+            $address
+        );
+    }
+
+    /**
      * Every link of a text, in order.
      *
      * @param string $content The notice's text.
