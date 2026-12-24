@@ -514,7 +514,7 @@ final class notice_save {
          * absolute URLs that break when wwwroot changes and freeze a multilang notice into the
          * author's language for every reader.
          */
-        $dom = content_links::document($content);
+        $dom = html_fragment::parse($content);
         $unused = noticelink::get_notice_link_records($this->noticeid);
 
         foreach ($dom->getElementsByTagName('a') as $node) {
@@ -534,7 +534,7 @@ final class notice_save {
         }
         $this->unusedlinks = array_keys($unused);
 
-        return $dom->saveHTML();
+        return html_fragment::html($dom);
     }
 
     /**
