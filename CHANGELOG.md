@@ -15,6 +15,17 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.
 
+### Fixed (version 2025100607, no database changes)
+
+- **A link keeps its clicks when its notice is saved again.** A link whose address has an accent, a space,
+  a bracket or another character Moodle writes back encoded was taken for a new link at the next save:
+  the clicks recorded on it were deleted, and the link history started from zero. Links already saved
+  are recognised too, from this version on. Clicks already deleted cannot be recovered.
+- White space around a link's address is removed. At the end of the address it was saved as "%20", and
+  the link opened another address.
+- On MariaDB and MySQL, two links of a notice whose addresses differ only in capital letters or accents
+  are counted apart, as they already were on PostgreSQL.
+
 ### Fixed (version 2025100606, no database changes)
 
 - **A notice's text is saved with the structure its author gave it.** Every save put everything after
