@@ -68,6 +68,16 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.
 
+### Fixed (version 2026100515, no database changes)
+
+- **A notice's text is saved with the structure its author gave it.** Every save put everything after
+  the first element inside it: a notice that opened with a heading showed its whole text as a heading,
+  and one that opened with a list or a table showed the rest inside it. When the first element was a
+  picture or a horizontal line outside a paragraph, **everything after it was removed**, links
+  included. Text typed without any element is no longer wrapped in a paragraph.
+  Notices saved before this version keep the text they were stored with: open those that look wrong,
+  correct the text and save. What was removed cannot be recovered from the notice.
+
 ### Fixed (version 2026100514, no database changes)
 
 - **A "Hero image" notice without an image can be read.** The title was laid over a band that was not
