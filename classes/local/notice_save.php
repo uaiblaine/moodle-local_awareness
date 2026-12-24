@@ -528,6 +528,10 @@ final class notice_save {
             // ID to use for link tracking in javascript.
             $node->setAttribute('data-linkid', $linkid);
             $node->setAttribute('target', '_blank');
+            if ($node->hasAttribute('href')) {
+                // Without the white space around it, which the parser would encode as part of the address.
+                $node->setAttribute('href', $link->link);
+            }
             // The page opened gets no handle on this one and no referrer, whatever else the author set.
             $rel = preg_split('/\s+/', strtolower($node->getAttribute('rel')), -1, PREG_SPLIT_NO_EMPTY);
             $node->setAttribute('rel', implode(' ', array_unique(array_merge($rel, ['noopener', 'noreferrer']))));
