@@ -18,6 +18,7 @@ namespace local_awareness;
 
 use local_awareness\local\author_scope;
 use local_awareness\local\group_scope;
+use local_awareness\local\html_fragment;
 use local_awareness\local\page_probe;
 use local_awareness\local\role_scope;
 use local_awareness\local\window;
@@ -482,16 +483,7 @@ class helper {
          * URLs that break when wwwroot changes and freeze a multilang notice into the author's
          * language for every reader.
          */
-        $dom = new \DOMDocument();
-        $encoded = mb_encode_numericentity($content, [0x80, 0x10FFFF, 0, ~0], 'UTF-8');
-        // Restored below rather than left on: this runs inside a page request, and switching
-        // internal error handling on globally silences XML warnings for everything after it.
-        $libxmlprevious = libxml_use_internal_errors(true);
-        // NOIMPLIED + NODEFDTD keep this a fragment: without them saveHTML() returns a whole
-        // document, and the notice body ends up nested inside another <html> when it renders.
-        $dom->loadHTML($encoded, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
-        libxml_clear_errors();
-        libxml_use_internal_errors($libxmlprevious);
+        $dom = html_fragment::parse($content);
         // Current links in the notice.
         $currentlinks = noticelink::get_notice_link_records($notice->get('id'));
         $newlinks = [];
@@ -527,8 +519,7 @@ class helper {
         }
 
         // New content of the notice (included link ids).
-        $newcontent = $dom->saveHTML();
-        return $newcontent;
+        return html_fragment::html($dom);
     }
 
     /**

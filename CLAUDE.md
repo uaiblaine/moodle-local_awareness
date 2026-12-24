@@ -158,6 +158,12 @@ Behat site fails every scenario on the same core locator and looks like your bug
   document from `saveHTML()`. Titles go through `format_string()` at every
   output point for the same reason.
 
+- **The body is parsed and written back only through `local\html_fragment`.** libxml holds one element
+  at the top of a document: given a body with several, it put the later ones inside the first, and
+  wrote none of them back when the first was an image or a rule. The class parses inside an element of the
+  plugin's own, which is no HTML element, so no end tag in the body closes it.
+  `html_fragment_test` saves each shape of body three times; rows saved before 2025100606 are still nested.
+
 - **`pathmatch` is matched piece by piece, never as a regular expression**
   (`helper::reach_matches()`): the page URL is the client's, and several `%` against a long URL
   that almost matches is unbounded backtracking. Anchored at the start, `%` is any run, the end is

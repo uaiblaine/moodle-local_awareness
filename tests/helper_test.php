@@ -123,9 +123,9 @@ final class helper_test extends \advanced_testcase {
     /**
      * Saving a notice must not wrap its content in a whole HTML document.
      *
-     * update_hyperlinks() parses the content with DOMDocument to stamp each anchor with its link
-     * id. Without LIBXML_HTML_NOIMPLIED|NODEFDTD, saveHTML() returns a complete document, so the
-     * stored row would carry a doctype and <html>/<body> that then render nested inside the page.
+     * update_hyperlinks() parses the content to stamp each anchor with its link id, and the parser
+     * writes back a complete document unless only the content is asked for: the stored row would carry
+     * a doctype and <html>/<body> that then render nested inside the page.
      *
      * @covers \local_awareness\helper::create_new_notice
      */
